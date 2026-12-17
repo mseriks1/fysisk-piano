@@ -33,3 +33,7 @@ g++ -O2 -std=c++17 -o build/render tools/render.cpp engine/piano.cpp
 ./build/render --info                      # design per tangent + CPU-test
 ./build/render tests/chords.txt out/chords.wav
 ```
+
+## Kalibrering mot et ekte flygel
+
+`tools/analysis/calibrate.sh` lager toner med modellen og sammenligner dem med opptak av et ekte flygel. Opptakene er fra University of Iowa Musical Instrument Samples, som er fritt tilgjengelige. Legg AIFF-filene i `$REF`. Skriptet sammenligner partialnivåene 30–430 ms etter anslaget, inharmonisiteten og utklingningen over 7 sekunder for C2, C4 og C6 ved mf og ff.

@@ -41,8 +41,8 @@ const Pt kZ[] = {{21, 22}, {33, 12}, {45, 6.5}, {49, 3.6}, {60, 2.5},
 // (Prompt decay: the unison moving in phase, strongly coupled to the bridge.
 //  The long "aftersound" comes from detuning, the horizontal polarization
 //  and the internal losses, see designKey.)
-const Pt kT60[] = {{21, 15}, {36, 10.5}, {48, 7.0}, {60, 5.0}, {72, 3.4},
-                   {84, 2.2}, {96, 1.2}, {108, 0.55}};
+const Pt kT60[] = {{21, 15}, {36, 10.5}, {48, 5.5}, {60, 2.8}, {72, 3.2},
+                   {84, 5.0}, {96, 2.8}, {108, 1.2}};
 // Decay time (s) of high partials (at fhf, see designKey).
 const Pt kT60hf[] = {{21, 1.2}, {48, 1.6}, {60, 1.8}, {84, 1.3}, {108, 0.5}};
 // Relative hammer strike position along the string.
@@ -50,15 +50,17 @@ const Pt kBeta[] = {{21, 0.120}, {60, 0.122}, {84, 0.10}, {96, 0.08},
                     {108, 0.06}};
 // Hammer mass (g), felt exponent, contact time at 2 m/s (ms).
 const Pt kHMass[] = {{21, 11.0}, {48, 9.5}, {60, 8.7}, {84, 6.8}, {108, 4.5}};
-const Pt kHExp[] = {{21, 2.5}, {60, 3.0}, {84, 3.3}, {108, 3.5}};
-const Pt kHContact[] = {{21, 2.5}, {48, 1.6}, {60, 1.2}, {72, 0.85},
-                        {84, 0.55}, {96, 0.35}, {108, 0.22}};
+const Pt kHExp[] = {{21, 2.4}, {60, 3.0}, {84, 3.3}, {108, 3.5}};
+const Pt kHContact[] = {{21, 3.0}, {48, 2.4}, {60, 2.0}, {72, 1.6},
+                        {84, 1.4}, {96, 0.9}, {108, 0.55}};
 // Longitudinal fundamental / transverse fundamental (Conklin-like values).
 const Pt kLongRatio[] = {{21, 22}, {36, 18}, {48, 16}, {60, 14}, {76, 12}};
 // Felt hysteresis time constant (s), simplified Stulov / Hunt-Crossley.
 const Pt kHAlpha[] = {{21, 6e-5}, {60, 4e-5}, {108, 2e-5}};
 // Strength of the tension-modulation term (phantom partials), per key.
 const Pt kNL[] = {{21, 2.0}, {40, 1.6}, {55, 0.3}, {72, 0.08}, {108, 0.03}};
+// Unison detuning scale (tuners keep the treble unisons tighter in cents).
+const Pt kDetScale[] = {{21, 1.0}, {60, 1.0}, {72, 0.7}, {84, 0.35}, {108, 0.25}};
 // Damped decay time (s) when the damper is on the string.
 const Pt kDampT60[] = {{21, 0.55}, {48, 0.35}, {60, 0.25}, {88, 0.12}};
 
@@ -166,9 +168,12 @@ void Piano::init(double sampleRate) {
   allocateBuffers();
 
   // Body / soundboard
-  designHighpass(hpL, 30.0, 0.7, fs);
-  designHighpass(hpR, 30.0, 0.7, fs);
-  designHighpass(hpSB, 40.0, 0.7, fs);
+  // Radiation: a soundboard radiates low frequencies poorly (dipole-like
+  // below ~150 Hz), which is why the bass fundamentals of a real piano are
+  // weaker than their upper partials.
+  designHighpass(hpL, 150.0, 0.6, fs);
+  designHighpass(hpR, 150.0, 0.6, fs);
+  designHighpass(hpSB, 150.0, 0.6, fs);
   // Soundboard: bank of resonant modes, log spaced 45 Hz - 5 kHz with
   // jitter, Q rising slowly with frequency. Each mode radiates with its own
   // left/right weight, which gives the board its width and colour.
@@ -233,7 +238,7 @@ void Piano::init(double sampleRate) {
   noiseSeed = 12345u;
 
   dcxL = dcyL = dcxR = dcyR = 0.f;
-  outGain = 0.0055f;
+  outGain = 0.011f;
   symCoef = 1.0f / 40000.0f;
 }
 
@@ -258,7 +263,7 @@ void Piano::designKey(int k) {
   if (r > 0.05) r = 0.05;
   double Ytarget = r / Z;
   key.Zb = (float)(1.0 / (0.6 * Ytarget));
-  double Tint = 8.0 * T;                        // internal losses -> aftersound
+  double Tint = 10.0 * T;                       // internal losses -> aftersound
   double Thf = interp(kT60hf, midi, true);
   double fhf = 2.0 * f1;
   if (fhf < 4000.0) fhf = 4000.0;
@@ -267,7 +272,8 @@ void Piano::designKey(int k) {
   if (invThfInt < 1.0 / Tint) invThfInt = 1.0 / Tint;
 
   // unison detuning (cents)
-  double spread = (0.35 + 0.65 * rnd(seed)) * params[P_DETUNE];
+  double spread = (0.8 + 1.4 * rnd(seed)) * params[P_DETUNE] *
+                  interp(kDetScale, midi, false);
   double det[MAX_UNISON] = {0, 0, 0};
   if (key.n == 2) {
     det[0] = -0.5 * spread;
@@ -322,7 +328,7 @@ void Piano::designKey(int k) {
       y0 += amp * alpha / a0;
     }
     key.y0 = (float)y0;
-    key.yH = (float)(0.12 * Ytarget);
+    key.yH = (float)(0.05 * Ytarget);
     key.chi = 0.12f;
   }
 
@@ -354,7 +360,7 @@ void Piano::designKey(int k) {
   // A real hammer never meets the unison strings perfectly evenly. This is
   // what puts energy into the slowly decaying out-of-phase modes.
   for (int i = 0; i < MAX_UNISON; ++i) {
-    key.hOff[i] = (float)((rnd(seed) - 0.5) * 1.2e-4);
+    key.hOff[i] = (float)((rnd(seed) - 0.5) * 2.4e-4);
     key.hKv[i] = (float)(1.0 + 0.25 * (rnd(seed) - 0.5));
   }
 
@@ -613,8 +619,13 @@ void Piano::designString(Key& key, String& s, double f1, double Tint,
   s.thC = (float)((1 - d) / (1 + d));
   s.thS = 0.f;
   s.loopDelay = (float)(N + d);
-  double beta = interp(kBeta, key.midi, false);
-  int lenA = (int)(beta * N + 0.5);
+  // a real hammer is ~2 cm wide and meets the unison strings at slightly
+  // different points: spread the strike position per string
+  double beta = interp(kBeta, key.midi, false) *
+                (1.0 + 0.05 * ((int)(&s - key.s) - 0.5 * (key.n - 1)));
+  // strike point measured along the whole loop (filters included)
+  int lenA = (int)(beta * (TWO_PI / w1) + 0.5);
+  if (lenA > N - 2) lenA = N - 2;
   if (lenA < 1) lenA = 1;
   int rest = N - lenA;
   if (rest < 2) rest = 2;
