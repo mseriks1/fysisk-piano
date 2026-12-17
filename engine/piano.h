@@ -31,7 +31,10 @@ constexpr int MAX_BQ = 40;
 constexpr int POOL_SIZE = 1 << 19;  // floats for all delay lines (enough for 192 kHz)
 constexpr int MAX_BLOCK = 256;
 constexpr int FDN_N = 8;
-constexpr int FDN_MAX = 2048;
+constexpr int FDN_MAX = 4096;
+constexpr int SB_MODES = 64;
+constexpr int ROOM_N = 16;
+constexpr int ROOM_MAX = 16384;
 
 struct Delay {
   float* buf;
@@ -90,6 +93,10 @@ struct Key {
   float level;
   int quietSamples;
   float panL, panR;
+  // string nonlinearity (tension modulation -> phantom partials)
+  float nlGain, nlHpX, nlHpY;
+  // this key's own bridge force last block (excluded from its sympathetic input)
+  float prevFb[MAX_BLOCK];
 };
 
 struct Biquad {
@@ -111,7 +118,10 @@ enum Param {
   P_DECAY = 5,          // sustain length multiplier (0.25..4)
   P_DETUNE = 6,         // unison detune multiplier (0..4)
   P_WIDTH = 7,          // stereo width (0..1)
-  P_NUM = 8
+  P_ROOM = 8,           // room reverb amount (0..1)
+  P_HAMMERNOISE = 9,    // hammer / key / damper noise (0..2)
+  P_STRINGNL = 10,      // string nonlinearity, phantom partials (0..3)
+  P_NUM = 11
 };
 
 class Piano {
@@ -151,7 +161,19 @@ class Piano {
   float symCoef;
   // body
   Biquad hpL, hpR, hpSB;
-  Biquad bodyL1, bodyR1;
+  Biquad modes[SB_MODES];
+  float modeWL[SB_MODES], modeWR[SB_MODES];
+  float modalNorm;
+  // action noises
+  float pendingKnock, pendingKnockTreble, pendingRelease;
+  float knockNoiseEnv, releaseNoiseEnv;
+  unsigned noiseSeed;
+  Biquad knockLow, knockMid, knockClick, releaseBp;
+  // room
+  float roomBuf[ROOM_N][ROOM_MAX];
+  int roomLen[ROOM_N], roomIdx[ROOM_N];
+  float roomLpS[ROOM_N], roomLpA, roomG[ROOM_N];
+  Biquad roomHp;
   float fdnBuf[FDN_N][FDN_MAX];
   int fdnLen[FDN_N], fdnIdx[FDN_N];
   float fdnLpS[FDN_N], fdnLpA[FDN_N], fdnG[FDN_N];

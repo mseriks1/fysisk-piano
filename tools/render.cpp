@@ -106,6 +106,17 @@ int main(int argc, char** argv) {
     }
     int n = (int)std::min<long>(64, total - pos);
     P.process(&L[pos], &R[pos], n);
+    if (getenv("DEBUG") && pos % (sr / 2) < 64) {
+      printf("t=%.2f active=%d:", pos / (double)sr, P.activeKeys());
+      for (int i = 0; i < piano::NUM_KEYS; ++i) {
+        const auto& k = P.key(i);
+        if (!k.active) continue;
+        float mx = 0;
+        for (int s2 = 0; s2 < k.n; ++s2) mx = std::max(mx, fabsf(k.s[s2].x));
+        if (mx > 0.05f || k.level > 50) printf(" %d(x%.2g F%.2g)", k.midi, mx, k.level);
+      }
+      printf("\n");
+    }
   }
   for (long i = 0; i < total; ++i) peak = std::max(peak, std::max(fabsf(L[i]), fabsf(R[i])));
   printf("peak %.3f (%.1f dBFS)\n", peak, 20 * log10(peak + 1e-12));
