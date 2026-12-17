@@ -1,0 +1,24 @@
+# single notes, three velocities, held 3 s then released
+0.0 on 36 40
+3.0 off 36
+4.0 on 36 80
+7.0 off 36
+8.0 on 36 120
+11.0 off 36
+12.0 on 60 40
+15.0 off 60
+16.0 on 60 80
+19.0 off 60
+20.0 on 60 120
+23.0 off 60
+24.0 on 84 40
+27.0 off 84
+28.0 on 84 80
+31.0 off 84
+32.0 on 84 120
+35.0 off 84
+36.0 on 21 100
+40.0 off 21
+41.0 on 108 100
+43.0 off 108
+44.0 end

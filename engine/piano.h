@@ -1,0 +1,162 @@
+// piano.h - physically modelled piano engine.
+//
+// Model overview (per key):
+//   * 1-3 unison strings, each a digital waveguide split at the hammer
+//     contact point: segment A (hammer -> agraffe -> hammer, inverting) and
+//     segments B1/B2 (hammer -> bridge, bridge -> hammer).
+//   * Stiffness (inharmonicity) via a cascade of first-order allpass filters,
+//     frequency dependent losses via a one-pole filter, fine tuning via a
+//     first-order Thiran allpass. All lumped at the bridge end.
+//   * Nonlinear felt hammer F = K * compression^p, solved implicitly each
+//     sample against the string impedance (so it is stable at any velocity).
+//   * Unison strings meet at a shared, finite-impedance bridge (scattering
+//     junction). This gives energy transfer to the soundboard, coupling
+//     between unison strings, beating and the double decay "aftersound".
+//   * Weak global coupling through the soundboard gives sympathetic
+//     resonance (with the sustain pedal down all strings take part).
+//   * Soundboard/body: highpass + feedback delay network.
+//
+// The engine allocates nothing at run time: everything lives in fixed arrays
+// so it is safe for real-time audio threads and works in freestanding wasm.
+#pragma once
+#include "pmath.h"
+
+namespace piano {
+
+constexpr int NUM_KEYS = 88;
+constexpr int FIRST_MIDI = 21;
+constexpr int MAX_UNISON = 3;
+constexpr int MAX_AP = 16;
+constexpr int MAX_BQ = 40;
+constexpr int POOL_SIZE = 1 << 19;  // floats for all delay lines (enough for 192 kHz)
+constexpr int MAX_BLOCK = 256;
+constexpr int FDN_N = 8;
+constexpr int FDN_MAX = 2048;
+
+struct Delay {
+  float* buf;
+  int len;
+  int idx;
+  inline float read() const { return buf[idx]; }
+  inline void write(float x) {
+    buf[idx] = x;
+    if (++idx >= len) idx = 0;
+  }
+  void clear() {
+    for (int i = 0; i < len; ++i) buf[i] = 0.f;
+    idx = 0;
+  }
+};
+
+struct String {
+  Delay A, B1, B2;
+  float thC, thS;          // Thiran fractional delay allpass
+  int M;                   // number of dispersion allpass sections
+  float apA;               // dispersion allpass coefficient
+  float apS[MAX_AP];       // dispersion allpass states
+  int nb;                  // number of second-order dispersion allpasses
+  float bqA1[MAX_BQ], bqA2[MAX_BQ], bqS1[MAX_BQ], bqS2[MAX_BQ];
+  float lossB0, lossP, lossS;  // one-pole loss filter
+  float Z;                 // wave impedance (kg/s)
+  float ys;                // string displacement at hammer point (m)
+  float x;                 // scratch: filtered wave arriving at bridge
+  // diagnostics
+  float designErrCents;
+  float loopDelay;
+};
+
+struct Key {
+  int midi;
+  int n;                   // number of unison strings
+  String s[MAX_UNISON];
+  float coef[MAX_UNISON];  // junction coefficients 2*Z_i/(sum Z + Zb)
+  float Zb;                // bridge impedance seen by this key
+  float f1;                // target frequency of first partial (Hz)
+  float B;                 // inharmonicity coefficient
+  float loopLen;           // nominal loop length in samples
+  // hammer
+  bool hammerOn;
+  double yh, vh;           // hammer displacement / velocity
+  double hm, hK, hp;       // mass (kg), stiffness, exponent
+  int hammerSamples;
+  int strikeCount;         // strings hit (una corda)
+  float feltScale;
+  // dampers
+  bool hasDamper;
+  bool keyDown;
+  float damp, dampTarget, dampDamped;
+  // activity
+  bool active;
+  float level;
+  int quietSamples;
+  float panL, panR;
+};
+
+struct Biquad {
+  float b0, b1, b2, a1, a2, z1, z2;
+  inline float tick(float x) {
+    float y = b0 * x + z1;
+    z1 = b1 * x - a1 * y + z2;
+    z2 = b2 * x - a2 * y;
+    return y;
+  }
+};
+
+enum Param {
+  P_VOLUME = 0,         // output gain (0..2), default 1
+  P_SOUNDBOARD = 1,     // soundboard/body amount (0..1)
+  P_SYMPATHETIC = 2,    // sympathetic resonance amount (0..2)
+  P_HARDNESS = 3,       // hammer hardness multiplier (0.25..4)
+  P_VELCURVE = 4,       // velocity curve exponent (0.5..3)
+  P_DECAY = 5,          // sustain length multiplier (0.25..4)
+  P_DETUNE = 6,         // unison detune multiplier (0..4)
+  P_WIDTH = 7,          // stereo width (0..1)
+  P_NUM = 8
+};
+
+class Piano {
+ public:
+  void init(double sampleRate);
+  void noteOn(int midi, int velocity);
+  void noteOff(int midi);
+  void sustain(float v);   // 0..1 (>=0.5 = down for now)
+  void softPedal(float v);
+  void allNotesOff();
+  void setParam(int id, float value);
+  float getParam(int id) const { return params[id]; }
+  // Renders n (<= MAX_BLOCK) stereo samples.
+  void process(float* outL, float* outR, int n);
+  int activeKeys() const;
+  const Key& key(int i) const { return keys[i]; }
+  double sampleRate() const { return fs; }
+
+ private:
+  void designKey(int k);
+  void designString(Key& key, String& s, double f1, double Tint, double Thf,
+                    double fhf, float*& poolPtr);
+  void activate(Key& k);
+  void deactivate(Key& k);
+  void updateDamper(Key& k);
+  void processKey(Key& k, int n, float* bridgeOut);
+
+  double fs;
+  float params[P_NUM];
+  Key keys[NUM_KEYS];
+  float pool[POOL_SIZE];
+  bool pedalDown;
+  bool softDown;
+  // global coupling (sympathetic) - previous block bridge sum
+  float globalPrev[MAX_BLOCK];
+  float globalCur[MAX_BLOCK];
+  float symCoef;
+  // body
+  Biquad hpL, hpR, hpSB;
+  Biquad bodyL1, bodyR1;
+  float fdnBuf[FDN_N][FDN_MAX];
+  int fdnLen[FDN_N], fdnIdx[FDN_N];
+  float fdnLpS[FDN_N], fdnLpA[FDN_N], fdnG[FDN_N];
+  float dcxL, dcyL, dcxR, dcyR;
+  float outGain;
+};
+
+}  // namespace piano
