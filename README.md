@@ -13,14 +13,17 @@ Du kan spille med musen, med tastaturet på Macen eller med et MIDI-keyboard.
 | Del | Hvordan |
 |---|---|
 | Strenger | Digital waveguide som er delt der hammeren treffer. 1–3 strenger per tone, hver med to svingeplan (vertikalt og horisontalt) som er litt ulikt stemt. |
+| Strengemål | Lengde, diameter og spenning regnes fra en ekte mensur. Diskanten har rene stålstrenger, og bassen (til og med B2) har stålkjerne med kobbervikling. Impedansen er `Z = √(Tμ)`. |
 | Inharmonisitet | Allpass-kaskader. Det brukes andreordens filtre i bassen og førsteordens i diskanten, og de tilpasses slik at overtonene treffer `f_k = k·f0·√(1+Bk²)`. |
-| Tap | Et énpolsfilter som er tilpasset etterklangstiden både ved grunntonen og ved høye frekvenser. |
-| Hammer | Ikke-lineær filt med hysterese, `F = K·[(1+ε)xᵖ − ε·xᵖ(t−1)]`, som løses implisitt mot strengens impedans. Treffet er litt ujevnt fordelt på unison-strengene. |
-| Steg | Admittansen består av en resistiv del og 16 moder fra resonansbunnen. Moderne har et eget mønster langs steget, så hver partial klinger ut ulikt. Vertikalt plan kobles sterkt og horisontalt svakt, og det gir dobbel utklingning og svevninger. |
+| Tap | Fysiske tap i strengen: luftmotstand, indre friksjon i metallet og viskoelastisk bøyetap som øker med `Bk²` (mer i viklede strenger). Et énpolsfilter tilpasses disse over alle partialene, og grunntonen treffes nøyaktig. |
+| Hammer | Hode med to filtlag (myk ytterfilt over hard underfilt) og hysterese, montert på et fleksibelt treskaft (to masser). Løses implisitt mot strengens impedans. Treffet er litt ujevnt fordelt på unison-strengene. |
+| Steg | Admittansen består av en resistiv del og 16 moder fra resonansbunnen, valgt der hver tangent sitter på steget. Vertikalt plan kobles sterkt og horisontalt svakt, og det gir dobbel utklingning og svevninger. |
 | Strengelyd | Spenningsmodulasjon (fantompartialer) og longitudinale moder (×12–22 grunntonen) i bass og mellomregister. Duplex-segmenter i diskanten. |
 | Dempere | Demperne slipper og lander med en kort overgang. Over F#6 er det ingen dempere. |
 | Pedaler | Sustain-pedalen lar alle strenger resonere sympatetisk. Una corda gjør at hammeren treffer færre strenger, med mykere filt. |
-| Kropp | Resonansbunnen har 96 moder, i tillegg til kasse-FDN, et rom med 16 linjer og et tangent- og hammerstøt som går gjennom resonansbunnen. |
+| Resonansbunn | En ortotrop granplate med ribber og bombering: 160 moder med tap og utstråling som følger frekvensen. Steget driver platen i 8 soner, og stereo kommer fra to lyttepunkter. |
+| Kropp og mekanikk | Rammen (6 moder), en kasse-FDN og treverket i mekanikken (tangentbunn, tangent, mekanikkbjelke og hammerskaft) som klinger når tangenten treffer bunnen. |
+| Rom | 4 diffusorer inn i et Hadamard-FDN med 16 modulerte linjer, uten metallisk ringing. |
 
 Motoren bruker ingen dynamisk minneallokering. Den kompileres både som vanlig C++
 (for pluginen senere) og som frittstående WebAssembly uten libc.

@@ -32,7 +32,9 @@ constexpr int POOL_SIZE = 1 << 20;  // floats for all delay lines (two polarizat
 constexpr int MAX_BLOCK = 256;
 constexpr int FDN_N = 8;
 constexpr int FDN_MAX = 4096;
-constexpr int SB_MODES = 96;
+constexpr int SB_MODES = 160;     // soundboard plate modes (radiation)
+constexpr int ZONES = 8;           // bridge zones driving the plate
+constexpr int PLATE_CAND = 400;    // plate modes considered
 constexpr int BRIDGE_MODES = 16;   // soundboard modes seen by each key's bridge point
 constexpr int LONG_MODES = 3;      // longitudinal string modes
 constexpr int DUPLEX = 2;          // duplex (aliquot) string segments
@@ -62,6 +64,13 @@ struct Biquad {
     z2 = b2 * x - a2 * y;
     return y;
   }
+};
+
+// Wanted decay of the partials, for fitting a string's loss filter.
+struct LossTarget {
+  static const int MAXP = 24;
+  int n;
+  double f[MAXP], t60[MAXP], w[MAXP];
 };
 
 struct String {
@@ -111,11 +120,16 @@ struct Key {
   float hOff[MAX_UNISON], hKv[MAX_UNISON];  // uneven hammer contact per string
   float f1;                // target frequency of first partial (Hz)
   float B;                 // inharmonicity coefficient
+  float strL, strD;        // speaking length (m), outer diameter (m)
+  bool wound;
   float loopLen;           // nominal loop length in samples
   // hammer
   bool hammerOn;
   double yh, vh;           // hammer displacement / velocity
-  double hm, hK, hp;       // mass (kg), stiffness, exponent
+  double hm, hK, hp;       // mass (kg), outer felt stiffness, exponent
+  double hK2, hp2;         // underfelt stiffness, exponent
+  double mHead, mShank, kShank, cShank;
+  double yS, vS;           // shank end state
   int hammerSamples;
   int strikeCount;         // strings hit (una corda)
   float feltScale;
@@ -128,6 +142,8 @@ struct Key {
   float level;
   int quietSamples;
   float panL, panR;
+  int zone;                // bridge zone (soundboard input)
+  float zoneW;
   // string nonlinearity (tension modulation -> phantom partials)
   float nlGain, nlHpX, nlHpY;
   // this key's own bridge force last block (excluded from its sympathetic input)
@@ -167,9 +183,11 @@ class Piano {
   double sampleRate() const { return fs; }
 
  private:
+  void designPlate();
+  void bridgePoint(double midi, double& x, double& y) const;
   void designKey(int k);
-  void designString(Key& key, String& s, double f1, double Tint, double Thf,
-                    double fhf, float*& poolPtr);
+  void designString(Key& key, String& s, double f1, double Tint,
+                    const LossTarget& lt, float*& poolPtr);
   void allocateBuffers();
   void activate(Key& k);
   void deactivate(Key& k);
@@ -188,9 +206,19 @@ class Piano {
   float symCoef;
   // body
   Biquad hpL, hpR, hpSB;
+  // soundboard: orthotropic ribbed spruce plate (simply supported, crowned)
+  int plateM[SB_MODES], plateN[SB_MODES];
+  double plateF[SB_MODES], plateQ[SB_MODES];
   Biquad modes[SB_MODES];
+  float modePhi[ZONES][SB_MODES];  // mode shape at each bridge zone
   float modeWL[SB_MODES], modeWR[SB_MODES];
   float modalNorm;
+  float zoneF[ZONES][MAX_BLOCK];
+  Biquad hpZone[ZONES];
+  Biquad rim[6];
+  float rimG[6];
+  Biquad act[4];
+  float actG[4];
   // action noises
   float pendingKnock, pendingKnockTreble, pendingRelease;
   float knockAmp, knockTreble;
@@ -202,6 +230,10 @@ class Piano {
   float roomBuf[ROOM_N][ROOM_MAX];
   int roomLen[ROOM_N], roomIdx[ROOM_N];
   float roomLpS[ROOM_N], roomLpA, roomG[ROOM_N];
+  float roomModC[ROOM_N], roomModS[ROOM_N], roomModCw[ROOM_N], roomModSw[ROOM_N];
+  float roomModDepth;
+  float diffBuf[4][4096];
+  int diffLen[4], diffIdx[4];
   Biquad roomHp;
   float fdnBuf[FDN_N][FDN_MAX];
   int fdnLen[FDN_N], fdnIdx[FDN_N];

@@ -34,17 +34,12 @@ const Pt kB[] = {{21, 4.0e-4}, {33, 2.0e-4}, {45, 1.6e-4}, {57, 3.0e-4},
 // Tuning stretch in cents (Railsback-like).
 const Pt kStretch[] = {{21, -22}, {33, -9}, {45, -3}, {57, 0}, {69, 0},
                        {81, 5}, {93, 13}, {108, 28}};
-// String wave impedance sqrt(T*mu) in kg/s (wound bass -> plain treble).
-const Pt kZ[] = {{21, 22}, {33, 12}, {45, 6.5}, {49, 3.6}, {60, 2.5},
-                 {84, 1.8}, {108, 1.2}};
 // Prompt decay time (s) of the unison in phase.
 // (Prompt decay: the unison moving in phase, strongly coupled to the bridge.
 //  The long "aftersound" comes from detuning, the horizontal polarization
 //  and the internal losses, see designKey.)
 const Pt kT60[] = {{21, 15}, {36, 10.5}, {48, 5.5}, {60, 2.8}, {72, 3.2},
                    {84, 5.0}, {96, 2.8}, {108, 1.2}};
-// Decay time (s) of high partials (at fhf, see designKey).
-const Pt kT60hf[] = {{21, 1.2}, {48, 1.6}, {60, 1.8}, {84, 1.3}, {108, 0.5}};
 // Relative hammer strike position along the string.
 const Pt kBeta[] = {{21, 0.120}, {60, 0.122}, {84, 0.10}, {96, 0.08},
                     {108, 0.06}};
@@ -56,6 +51,8 @@ const Pt kHContact[] = {{21, 3.0}, {48, 2.4}, {60, 2.0}, {72, 1.6},
 // Longitudinal fundamental / transverse fundamental (Conklin-like values).
 const Pt kLongRatio[] = {{21, 22}, {36, 18}, {48, 16}, {60, 14}, {76, 12}};
 // Felt hysteresis time constant (s), simplified Stulov / Hunt-Crossley.
+// Hammer shank bending resonance (Hz) seen by the head.
+const Pt kShankF[] = {{21, 450}, {60, 650}, {108, 1100}};
 const Pt kHAlpha[] = {{21, 6e-5}, {60, 4e-5}, {108, 2e-5}};
 // Strength of the tension-modulation term (phantom partials), per key.
 const Pt kNL[] = {{21, 2.0}, {40, 1.6}, {55, 0.3}, {72, 0.08}, {108, 0.03}};
@@ -63,6 +60,63 @@ const Pt kNL[] = {{21, 2.0}, {40, 1.6}, {55, 0.3}, {72, 0.08}, {108, 0.03}};
 const Pt kDetScale[] = {{21, 1.0}, {60, 1.0}, {72, 0.7}, {84, 0.35}, {108, 0.25}};
 // Damped decay time (s) when the damper is on the string.
 const Pt kDampT60[] = {{21, 0.55}, {48, 0.35}, {60, 0.25}, {88, 0.12}};
+
+// --- Physical string scale (grand of about 2.1 m) ----------------------
+// Plain strings: music wire diameter per key; the speaking length follows
+// from the inharmonicity B (B = pi^2 E d^2 / (16 sigma L^2)).
+// Wound strings (bass): speaking length and tension per key; the steel core
+// follows from B and the copper winding from the mass needed for the pitch.
+const Pt kPlainD[] = {{48, 1.10}, {60, 1.05}, {72, 0.98}, {84, 0.92},
+                      {96, 0.85}, {108, 0.80}};             // mm
+const Pt kWoundL[] = {{21, 1.55}, {33, 1.38}, {40, 1.22}, {47, 1.10}};  // m
+const Pt kWoundT[] = {{21, 1550}, {33, 1400}, {47, 1100}};             // N
+constexpr double E_STEEL = 2.0e11, RHO_STEEL = 7850.0, RHO_CU = 8960.0;
+constexpr double ETA_AIR = 1.8e-5, RHO_AIR = 1.2;
+
+struct PhysString {
+  double L, d, D, T, mu, Z;
+  bool wound;
+};
+
+PhysString physString(double midi, double f, double B) {
+  PhysString p;
+  p.wound = midi <= 47;
+  if (!p.wound) {
+    p.d = interp(kPlainD, midi, false) * 1e-3;
+    p.D = p.d;
+    p.L = pm::pow(3.14159265358979 * 3.14159265358979 * E_STEEL * p.d * p.d /
+                      (64.0 * RHO_STEEL * f * f * B), 0.25);
+    p.mu = RHO_STEEL * 3.14159265358979 * p.d * p.d / 4.0;
+    p.T = p.mu * (2.0 * p.L * f) * (2.0 * p.L * f);
+  } else {
+    p.L = interp(kWoundL, midi, false);
+    p.T = interp(kWoundT, midi, false);
+    p.mu = p.T / ((2.0 * p.L * f) * (2.0 * p.L * f));
+    p.d = pm::pow(64.0 * p.T * p.L * p.L * B / (31.00627668 * E_STEEL), 0.25);
+    double muCore = RHO_STEEL * 3.14159265358979 * p.d * p.d / 4.0;
+    double muWrap = p.mu > muCore ? p.mu - muCore : 0.0;
+    p.D = pm::sqrt(p.d * p.d + 4.0 * muWrap / (3.14159265358979 * RHO_CU * 0.8));
+  }
+  p.Z = pm::sqrt(p.T * p.mu);
+  return p;
+}
+
+// Internal damping rate (1/s, amplitude) of a transverse partial at f:
+// air drag on the cylinder (viscous + boundary layer), internal friction of
+// the wire (higher in wound strings, where the winding rubs on the core) and
+// viscoelastic loss on the bending energy, which grows with B k^2.
+double sigmaString(const PhysString& p, double f, double f0, double B) {
+  const double PI = 3.14159265358979;
+  double R = 2.0 * PI * ETA_AIR + PI * p.D * pm::sqrt(PI * ETA_AIR * RHO_AIR * f);
+  double sAir = R / (2.0 * p.mu);
+  double Qint = p.wound ? 2500.0 : 6000.0;
+  double sInt = PI * f / Qint;
+  double k = f / f0;
+  double bend = B * k * k / (1.0 + B * k * k);
+  double delta = p.wound ? 4e-3 : 3e-3;
+  double sVe = PI * f * delta * bend;
+  return sAir + sInt + sVe;
+}
 
 inline int numStrings(int midi) {
   if (midi <= 30) return 1;
@@ -161,6 +215,7 @@ void Piano::init(double sampleRate) {
   softDown = false;
   for (int i = 0; i < MAX_BLOCK; ++i) globalPrev[i] = globalCur[i] = 0.f;
 
+  designPlate();
   for (int k = 0; k < NUM_KEYS; ++k) {
     keys[k].midi = FIRST_MIDI + k;
     designKey(k);
@@ -174,26 +229,32 @@ void Piano::init(double sampleRate) {
   designHighpass(hpL, 150.0, 0.6, fs);
   designHighpass(hpR, 150.0, 0.6, fs);
   designHighpass(hpSB, 150.0, 0.6, fs);
-  // Soundboard: bank of resonant modes, log spaced 45 Hz - 5 kHz with
-  // jitter, Q rising slowly with frequency. Each mode radiates with its own
-  // left/right weight, which gives the board its width and colour.
-  unsigned seed = 0x51ED270Bu;
-  double norm = 0.0;
-  for (int i = 0; i < SB_MODES; ++i) {
-    double u = (i + 0.5 * rnd(seed)) / SB_MODES;
-    double f = 40.0 * pm::pow(6000.0 / 40.0, u);
-    double q = 12.0 + 25.0 * rnd(seed) + 10.0 * u;
-    designBandpass(modes[i], f, q, fs);
-    // admittance: strong 80-600 Hz, gently falling above
-    double w = 0.55 + 0.45 * rnd(seed);
-    if (f > 600) w *= pm::pow(600.0 / f, 0.35);
-    if (f < 90) w *= 0.6;
-    double pan = rnd(seed) * 2 - 1;
-    modeWL[i] = (float)(w * (0.75 - 0.25 * pan) * (rnd(seed) < 0.5 ? -1 : 1));
-    modeWR[i] = (float)(w * (0.75 + 0.25 * pan) * (rnd(seed) < 0.5 ? -1 : 1));
-    norm += w * w;
+  for (int z = 0; z < ZONES; ++z) {
+    designHighpass(hpZone[z], 150.0, 0.6, fs);
+    for (int t = 0; t < MAX_BLOCK; ++t) zoneF[z][t] = 0.f;
   }
-  modalNorm = (float)(2.2 / pm::sqrt(norm));
+  // Rim / case: a few low, well damped modes of the hardwood rim and frame,
+  // driven by the edge of the soundboard.
+  {
+    const double rf[6] = {78, 118, 161, 223, 297, 412};
+    const double rq[6] = {12, 14, 16, 15, 18, 20};
+    const double rg[6] = {0.35, 0.3, 0.25, 0.2, 0.15, 0.12};
+    for (int i = 0; i < 6; ++i) {
+      designBandpass(rim[i], rf[i], rq[i], fs);
+      rimG[i] = (float)rg[i];
+    }
+  }
+  // Action wood: keybed, key stick, action rail and hammer shank, excited
+  // by the key hitting the keybed and the hammer flying off the jack.
+  {
+    const double af[4] = {92, 230, 530, 1350};
+    const double aq[4] = {4, 6, 7, 9};
+    const double ag[4] = {0.8, 0.45, 0.3, 0.2};
+    for (int i = 0; i < 4; ++i) {
+      designBandpass(act[i], af[i], aq[i], fs);
+      actG[i] = (float)ag[i];
+    }
+  }
 
   // Case / rim: short diffuse network
   const double fdnMs[FDN_N] = {7.3, 11.1, 13.7, 17.9, 21.3, 26.9, 31.1, 37.7};
@@ -210,19 +271,34 @@ void Piano::init(double sampleRate) {
     fdnLpA[i] = (float)pm::exp(-TWO_PI * 2500.0 / fs);
   }
 
-  // Room: 16-line FDN with Householder feedback
-  const double roomMs[ROOM_N] = {29.1, 31.7, 35.3, 38.9, 41.3, 45.7, 49.9, 53.1,
-                                 57.7, 61.3, 66.1, 70.9, 75.3, 80.9, 86.3, 93.1};
+  // Room: input diffusion (4 allpasses) into a 16-line FDN with a
+  // Hadamard feedback matrix (every line feeds every other equally, so no
+  // single delay line can ring as a comb filter) and slowly modulated delays.
+  const double diffMs[4] = {4.71, 3.63, 2.53, 1.73};
+  for (int i = 0; i < 4; ++i) {
+    diffLen[i] = (int)(diffMs[i] * 0.001 * fs);
+    if (diffLen[i] >= 4096) diffLen[i] = 4095;
+    diffIdx[i] = 0;
+    for (int j = 0; j < 4096; ++j) diffBuf[i][j] = 0.f;
+  }
+  const double roomMs[ROOM_N] = {23.1, 26.3, 29.9, 33.7, 37.1, 41.9, 45.3, 49.7,
+                                 53.9, 59.3, 63.1, 67.9, 73.1, 79.3, 83.9, 89.7};
   for (int i = 0; i < ROOM_N; ++i) {
     int len = (int)(roomMs[i] * 0.001 * fs);
-    if (len >= ROOM_MAX) len = ROOM_MAX - 1;
+    if (len >= ROOM_MAX - 64) len = ROOM_MAX - 65;
     roomLen[i] = len;
     roomIdx[i] = 0;
     for (int j = 0; j < ROOM_MAX; ++j) roomBuf[i][j] = 0.f;
     roomLpS[i] = 0.f;
-    roomG[i] = (float)pm::exp(-LN1000 * len / (fs * 1.7));
+    roomG[i] = (float)pm::exp(-LN1000 * len / (fs * 1.6));
+    double lfo = TWO_PI * (0.17 + 0.061 * i) / fs;
+    roomModCw[i] = (float)pm::cos(lfo);
+    roomModSw[i] = (float)pm::sin(lfo);
+    roomModC[i] = (float)pm::cos(1.7 * i);
+    roomModS[i] = (float)pm::sin(1.7 * i);
   }
-  roomLpA = (float)pm::exp(-TWO_PI * 4500.0 / fs);
+  roomModDepth = (float)(0.0004 * fs);  // +-0.4 ms
+  roomLpA = (float)pm::exp(-TWO_PI * 5000.0 / fs);
   designHighpass(roomHp, 80.0, 0.7, fs);
 
   // Action noises: key bed thump, hammer/shank knock, felt click, damper
@@ -242,6 +318,82 @@ void Piano::init(double sampleRate) {
   symCoef = 1.0f / 40000.0f;
 }
 
+// Soundboard as a simply supported, orthotropic ribbed spruce plate.
+// Bending stiffness along the grain (Dx) is higher than across it (Dy), the
+// ribs raise Dy; crown and boundary stiffen the lowest modes (fc). Modes are
+// sorted by frequency and the lowest SB_MODES kept. Loss factor ~2-3 %.
+void Piano::designPlate() {
+  const double a = 1.55, b = 1.15, Dx = 1.0, Dy = 0.4;
+  const double H = 0.6 * pm::sqrt(Dx * Dy);
+  static double cf[PLATE_CAND];
+  static int cm[PLATE_CAND], cn[PLATE_CAND];
+  int nc = 0;
+  for (int m = 1; m <= 40 && nc < PLATE_CAND; ++m)
+    for (int n = 1; n <= 40 && nc < PLATE_CAND; ++n) {
+      double xm = m / a, yn = n / b;
+      double w = pm::sqrt(Dx * xm * xm * xm * xm + 2 * H * xm * xm * yn * yn +
+                          Dy * yn * yn * yn * yn);
+      cf[nc] = w; cm[nc] = m; cn[nc] = n; ++nc;
+    }
+  // sort candidates by frequency (simple insertion sort, init time only)
+  for (int i = 1; i < nc; ++i) {
+    double f = cf[i]; int m = cm[i], n = cn[i], j = i - 1;
+    while (j >= 0 && cf[j] > f) { cf[j + 1] = cf[j]; cm[j + 1] = cm[j]; cn[j + 1] = cn[j]; --j; }
+    cf[j + 1] = f; cm[j + 1] = m; cn[j + 1] = n;
+  }
+  const double fc = 52.0;                 // crown / rim stiffening
+  const double scale = 2900.0 / cf[SB_MODES - 1];
+  // listening points over the board (bass side / treble side)
+  const double lx = 0.68, ly = 0.28, rx = 0.30, ry = 0.72;
+  double norm = 0.0;
+  for (int i = 0; i < SB_MODES; ++i) {
+    double fp = scale * cf[i];
+    double f = pm::sqrt(fc * fc + fp * fp);
+    if (f > 0.45 * fs) f = 0.45 * fs;
+    double eta = 0.022 + 8e-6 * f;
+    plateF[i] = f;
+    plateQ[i] = 1.0 / eta;
+    plateM[i] = cm[i];
+    plateN[i] = cn[i];
+    designBandpass(modes[i], f, plateQ[i], fs);
+    // radiation: odd-odd modes move net air below coincidence; above it
+    // (~1.5 kHz for a soundboard) every mode radiates
+    bool mo = cm[i] & 1, no = cn[i] & 1;
+    double w = (mo && no) ? 1.0 : (mo || no) ? 0.35 : 0.15;
+    double fco = 1500.0;
+    w = w + (1.0 - w) * f * f / (f * f + fco * fco);
+    w /= pm::sqrt((double)(cm[i] * cn[i]));
+    w = w < 0.08 ? 0.08 : w;
+    const double PI = 3.14159265358979;
+    double pl = pm::sin(cm[i] * PI * lx) * pm::sin(cn[i] * PI * ly);
+    double pr = pm::sin(cm[i] * PI * rx) * pm::sin(cn[i] * PI * ry);
+    modeWL[i] = (float)(w * (0.4 + 0.6 * pl));
+    modeWR[i] = (float)(w * (0.4 + 0.6 * pr));
+    norm += w * w;
+    for (int z = 0; z < ZONES; ++z) {
+      double mid = 21.0 + 87.0 * (z + 0.5) / ZONES, x, y;
+      bridgePoint(mid, x, y);
+      modePhi[z][i] = (float)(pm::sin(cm[i] * PI * x) * pm::sin(cn[i] * PI * y));
+    }
+  }
+  modalNorm = (float)(3.0 / pm::sqrt(norm));
+}
+
+// Position of a key's string on the bridge, in plate coordinates 0..1.
+// The long bridge runs from the treble corner near the keyboard towards the
+// tail; the bass bridge sits further back towards the bass corner.
+void Piano::bridgePoint(double midi, double& x, double& y) const {
+  if (midi > 47) {
+    double u = (midi - 48.0) / 60.0;  // 0 at the bass end of the long bridge
+    x = 0.74 - 0.60 * u;
+    y = 0.36 + 0.46 * pm::sin(1.4 * u);
+  } else {
+    double u = (midi - 21.0) / 26.0;
+    x = 0.86 - 0.08 * u;
+    y = 0.12 + 0.20 * u;
+  }
+}
+
 void Piano::designKey(int k) {
   Key& key = keys[k];
   const double midi = key.midi;
@@ -255,7 +407,11 @@ void Piano::designKey(int k) {
   key.n = numStrings(key.midi);
   key.loopLen = (float)(fs / f1);
 
-  double Z = interp(kZ, midi, true);
+  PhysString ps = physString(midi, f1, key.B);
+  key.strL = (float)ps.L;
+  key.strD = (float)ps.D;
+  key.wound = ps.wound;
+  double Z = ps.Z;
   double T = interp(kT60, midi, true) * params[P_DECAY];
   // Bridge admittance needed for the prompt decay of the unison in phase.
   double Tb = 1.1 * T;
@@ -263,13 +419,24 @@ void Piano::designKey(int k) {
   if (r > 0.05) r = 0.05;
   double Ytarget = r / Z;
   key.Zb = (float)(1.0 / (0.6 * Ytarget));
-  double Tint = 10.0 * T;                       // internal losses -> aftersound
-  double Thf = interp(kT60hf, midi, true);
-  double fhf = 2.0 * f1;
-  if (fhf < 4000.0) fhf = 4000.0;
-  if (fhf > 0.45 * fs) fhf = 0.45 * fs;
-  double invThfInt = 1.0 / Thf - 1.0 / Tb;
-  if (invThfInt < 1.0 / Tint) invThfInt = 1.0 / Tint;
+  // Internal losses from the string physics, sampled at the partials. The
+  // loss filter is fitted to these (see designString).
+  double f0s = f1 / pm::sqrt(1.0 + key.B);
+  double decayScale = params[P_DECAY];
+  double Tint = LN1000 / sigmaString(ps, f1, f0s, key.B) * decayScale;
+  LossTarget lt;
+  lt.n = 0;
+  for (int k = 1; k <= LossTarget::MAXP && lt.n < LossTarget::MAXP; ++k) {
+    // spread the points over the partials up to about 5 kHz
+    int kk = k;
+    if (k > 8) kk = 8 + (k - 8) * (k - 8);
+    double fk = kk * f0s * pm::sqrt(1.0 + key.B * kk * kk);
+    if (fk > 5000.0 || fk > 0.45 * fs) break;
+    lt.f[lt.n] = fk;
+    lt.t60[lt.n] = LN1000 / sigmaString(ps, fk, f0s, key.B) * decayScale;
+    lt.w[lt.n] = 1.0 / kk;
+    ++lt.n;
+  }
 
   // unison detuning (cents)
   double spread = (0.8 + 1.4 * rnd(seed)) * params[P_DETUNE] *
@@ -291,7 +458,7 @@ void Piano::designKey(int k) {
     s.Z = (float)Z;
     sumZ += Z;
     double fi = f1 * pm::pow(2.0, det[i] / 1200.0);
-    designString(key, s, fi, Tint, 1.0 / invThfInt, fhf, dummy);
+    designString(key, s, fi, Tint, lt, dummy);
     // horizontal polarization: a fraction of a cent away from the vertical
     double hdet = (0.08 + 0.25 * rnd(seed)) * (rnd(seed) < 0.5 ? -1 : 1) *
                   params[P_DETUNE];
@@ -304,21 +471,31 @@ void Piano::designKey(int k) {
   }
   key.sumZ = (float)sumZ;
 
-  // Bridge modes: the soundboard seen from this point of the bridge. Mode
-  // frequencies are shared by all keys; their strength follows a smooth
-  // spatial pattern along the bridge, so neighbouring keys are similar and
-  // every key has its own fingerprint of faster and slower partials.
+  // Bridge modes: the soundboard plate seen from this key's point on the
+  // bridge. Of the lowest plate modes, the BRIDGE_MODES that move this point
+  // most are used, with strength following the mode shape there. Partials
+  // near a strongly coupled mode lose energy fast, as on a real piano.
   {
-    double xk = (midi - 21.0) / 87.0;
+    double bx, by;
+    bridgePoint(midi, bx, by);
+    const double PI = 3.14159265358979;
+    const int CAND = 48;
+    double sc[CAND];
+    bool used[CAND];
+    for (int c = 0; c < CAND; ++c) {
+      double ph = pm::sin(plateM[c] * PI * bx) * pm::sin(plateN[c] * PI * by);
+      sc[c] = ph * ph;
+      used[c] = false;
+    }
     double y0 = 1.0 / key.Zb;
     for (int m = 0; m < BRIDGE_MODES; ++m) {
-      double u = (m + 0.5) / BRIDGE_MODES;
-      unsigned ms = 0xB5297A4Du + (unsigned)m * 2654435761u;
-      double f = 55.0 * pm::pow(2600.0 / 55.0, u) * (0.93 + 0.14 * rnd(ms));
-      double q = 18.0 + 20.0 * rnd(ms);
-      double phase = 6.283 * rnd(ms);
-      double shape = pm::sin(3.14159 * (1.0 + 2.5 * u * (m % 5 + 1)) * xk + phase);
-      double amp = Ytarget * 1.5 * (0.15 + 0.85 * shape * shape);
+      int best = 0;
+      double bv = -1;
+      for (int c = 0; c < CAND; ++c)
+        if (!used[c] && sc[c] > bv) { bv = sc[c]; best = c; }
+      used[best] = true;
+      double f = plateF[best], q = plateQ[best];
+      double amp = Ytarget * 2.4 * sc[best];
       double w = TWO_PI * f / fs, cw = pm::cos(w), sw = pm::sin(w);
       double alpha = sw / (2 * q), a0 = 1 + alpha;
       key.bmB0[m] = (float)(amp * alpha / a0);
@@ -327,6 +504,11 @@ void Piano::designKey(int k) {
       key.bmZ1[m] = key.bmZ2[m] = 0.f;
       y0 += amp * alpha / a0;
     }
+    double zpos = (midi - 21.0) / 87.0 * ZONES - 0.5;
+    if (zpos < 0) zpos = 0;
+    if (zpos > ZONES - 1.001) zpos = ZONES - 1.001;
+    key.zone = (int)zpos;
+    key.zoneW = (float)(zpos - key.zone);
     key.y0 = (float)y0;
     key.yH = (float)(0.05 * Ytarget);
     key.chi = 0.12f;
@@ -364,14 +546,26 @@ void Piano::designKey(int k) {
     key.hKv[i] = (float)(1.0 + 0.25 * (rnd(seed) - 0.5));
   }
 
-  // hammer
-  key.hm = interp(kHMass, midi, false) * 0.001;
-  key.hp = interp(kHExp, midi, false);
-  double Tc = interp(kHContact, midi, true) * 0.001;
+  // hammer: head on a flexible wooden shank; two felt layers
+  key.hm = interp(kHMass, midi, false) * 0.001;     // total effective mass
+  key.mHead = 0.8 * key.hm;
+  key.mShank = 0.35 * key.hm;
+  key.hp = interp(kHExp, midi, false) - 0.3;        // soft outer felt
+  key.hp2 = key.hp + 1.5;                           // hard underfelt
+  double Tc = interp(kHContact, midi, true) * 0.001 * 0.85;
   double v = 2.0;
   double I = contactIntegral(key.hp);
   double xm = Tc * v / (2.0 * I);
-  key.hK = (key.hp + 1.0) * key.hm * v * v / (2.0 * pm::pow(xm, key.hp + 1.0));
+  key.hK = 0.75 * (key.hp + 1.0) * key.mHead * v * v /
+           (2.0 * pm::pow(xm, key.hp + 1.0));
+  double xc = 0.4 * xm;  // compression where the underfelt takes over
+  key.hK2 = key.hK * pm::pow(xc, key.hp - key.hp2);
+  {
+    double fsh = interp(kShankF, midi, true);
+    double mr = key.mHead * key.mShank / (key.mHead + key.mShank);
+    key.kShank = TWO_PI * fsh * TWO_PI * fsh * mr;
+    key.cShank = 2.0 * 0.08 * pm::sqrt(key.kShank * mr);
+  }
   key.hammerOn = false;
   key.strikeCount = key.n;
   key.feltScale = 1.0f;
@@ -394,30 +588,46 @@ void Piano::designKey(int k) {
 }
 
 void Piano::designString(Key& key, String& s, double f1, double Tint,
-                         double ThfInt, double fhf, float*&) {
+                         const LossTarget& lt, float*&) {
   const double w1 = TWO_PI * f1 / fs;
   const double P = fs / f1;
   const double B = key.B;
   const double f0 = f1 / pm::sqrt(1.0 + B);
 
   // --- loss filter ---
-  // One-pole lowpass whose gain matches the wanted decay exactly at the
-  // fundamental (Tint) and at fhf (ThfInt).
+  // One-pole lowpass. Its gain matches the wanted decay exactly at the
+  // fundamental; the pole is a weighted least-squares fit (in dB per period)
+  // to the physical decay of the higher partials.
   double g1 = pm::exp(-LN1000 * P / (fs * Tint));
-  double ghf = pm::exp(-LN1000 * P / (fs * ThfInt));
-  double wh = TWO_PI * fhf / fs;
-  if (wh <= w1 * 1.05) wh = w1 * 1.05;
-  double rho = ghf / g1;
   auto mag = [&](double p, double w) {
     return 1.0 / pm::sqrt(1 - 2 * p * pm::cos(w) + p * p);
   };
-  double lo = 0.0, hi = 0.999;
-  for (int it = 0; it < 60; ++it) {
-    double p = 0.5 * (lo + hi);
-    double ratio = mag(p, wh) / mag(p, w1);
-    if (ratio > rho) lo = p; else hi = p;
+  auto cost = [&](double p) {
+    double m1 = mag(p, w1), c = 0;
+    for (int i = 0; i < lt.n; ++i) {
+      double w = TWO_PI * lt.f[i] / fs;
+      double have = pm::log(g1 * mag(p, w) / m1);   // ln gain per period
+      double want = -LN1000 * P / (fs * lt.t60[i]);
+      double e = have - want;
+      c += lt.w[i] * e * e;
+    }
+    return c;
+  };
+  double lp = 0.0, best = 1e300;
+  for (int i = 0; i <= 400; ++i) {
+    double p = 0.995 * i / 400.0;
+    double c = cost(p);
+    if (c < best) { best = c; lp = p; }
   }
-  double lp = 0.5 * (lo + hi);
+  {  // refine
+    double step = 0.995 / 400.0;
+    for (int it = 0; it < 30; ++it) {
+      step *= 0.5;
+      double a1 = lp - step, a2 = lp + step;
+      if (a1 >= 0 && cost(a1) < best) { best = cost(a1); lp = a1; }
+      else if (a2 < 0.999 && cost(a2) < best) { best = cost(a2); lp = a2; }
+    }
+  }
   double g0 = g1 / mag(lp, w1);  // b0
   // the gain below the fundamental must never exceed 1 (stability)
   if (g0 / (1.0 - lp) > 0.99995) g0 = 0.99995 * (1.0 - lp);
@@ -729,6 +939,9 @@ void Piano::noteOn(int midi, int velocity) {
   double vh = 0.25 + 5.5 * pm::pow(v01, params[P_VELCURVE]);
   k.vh = vh;
   k.yh = k.s[0].ys - vh / fs * 0.5;
+  k.yS = k.yh;
+  k.vS = vh;
+  for (int i = 0; i < k.n; ++i) k.cPrev[i] = 0.0;
   k.hammerOn = true;
   k.hammerSamples = 0;
   // action noise: grows faster than linearly with key speed
@@ -790,32 +1003,37 @@ int Piano::activeKeys() const {
   return c;
 }
 
-// Hammer felt with hysteresis (simplified Stulov / Hunt-Crossley):
-//   F = K * [ (1+e) c^p - e * cPrev^p ],  e = alpha_h / dt
-// where c = c0 - a*F is the felt compression at the end of the step.
-// Solved for F >= 0 with Newton's method from below. Returns c^p via cpOut.
-static inline double solveContact(double c0, double a, double K, double p,
-                                  double e, double cpPrev, double& cpOut) {
-  cpOut = 0.0;
+// Hammer felt: soft outer felt over a hard underfelt,
+//   G(c) = K1 c^p1 + K2 c^p2,
+// with hysteresis (simplified Stulov / Hunt-Crossley):
+//   F = (1+e) G(c) - e G(cPrev),  e = alpha_h / dt
+// where c = c0 - a*F is the compression at the end of the step.
+// Solved for F >= 0 with Newton's method from below. Returns G(c) in gOut.
+static inline double solveContact(double c0, double a, double K1, double p1,
+                                  double K2, double p2, double e,
+                                  double gPrev, double& gOut) {
+  gOut = 0.0;
   if (c0 <= 0.0) return 0.0;
-  if (K * ((1 + e) * pm::pow(c0, p) - e * cpPrev) <= 0.0) {
-    cpOut = pm::pow(c0, p);
+  auto G = [&](double c) { return K1 * pm::pow(c, p1) + K2 * pm::pow(c, p2); };
+  double g0 = G(c0);
+  if ((1 + e) * g0 - e * gPrev <= 0.0) {
+    gOut = g0;
     return 0.0;  // felt relaxing faster than the hammer retreats
   }
-  double F = 0.0, cp = 0.0;
-  for (int it = 0; it < 14; ++it) {
+  double F = 0.0, g = 0.0;
+  for (int it = 0; it < 16; ++it) {
     double c = c0 - a * F;
-    if (c <= 0.0) { cp = 0.0; break; }
-    double cpm1 = pm::pow(c, p - 1.0);
-    cp = cpm1 * c;
-    double h = F - K * ((1 + e) * cp - e * cpPrev);
-    double dh = 1.0 + K * (1 + e) * p * a * cpm1;
+    if (c <= 0.0) { g = 0.0; break; }
+    double c1 = pm::pow(c, p1 - 1.0), c2 = pm::pow(c, p2 - 1.0);
+    g = K1 * c1 * c + K2 * c2 * c;
+    double h = F - ((1 + e) * g - e * gPrev);
+    double dh = 1.0 + (1 + e) * a * (K1 * p1 * c1 + K2 * p2 * c2);
     double step = h / dh;
     F -= step;
     if (step > -1e-9 * (F + 1e-9) && step < 1e-9 * (F + 1e-9)) break;
   }
   if (F < 0.0) F = 0.0;
-  cpOut = cp;
+  gOut = g;
   return F;
 }
 
@@ -852,7 +1070,8 @@ void Piano::processKey(Key& k, int n, float* bridgeOut) {
   const float symG = symCoef * params[P_SYMPATHETIC];
   const float leak = 0.9995f;
   const double K = k.hK * params[P_HARDNESS] * k.feltScale;
-  const double meff = k.hm / (k.strikeCount > 0 ? k.strikeCount : 1);
+  const double meff = k.mHead / (k.strikeCount > 0 ? k.strikeCount : 1);
+  const double K2 = k.hK2 * params[P_HARDNESS] * k.feltScale;
   const double eps = k.hAlpha / ddt;
   const float nlG = 1.5f * params[P_STRINGNL] * k.nlGain;
   const float lG = 50.0f * params[P_STRINGNL] * k.lGain;
@@ -864,6 +1083,8 @@ void Piano::processKey(Key& k, int n, float* bridgeOut) {
   for (int t = 0; t < n; ++t) {
     double Fsum = 0.0;
     float sZx = 0.f, sZxh = 0.f, sq = 0.f;
+    // force of the bending shank on the hammer head
+    double Fsh = k.hammerOn ? k.kShank * (k.yh - k.yS) + k.cShank * (k.vh - k.vS) : 0.0;
     for (int i = 0; i < k.n; ++i) {
       String& s = k.s[i];
       // --- vertical polarization ---
@@ -874,10 +1095,12 @@ void Piano::processKey(Key& k, int n, float* bridgeOut) {
       float lin = b2out;   // coming back from the bridge
       float f2z = 0.f;
       if (k.hammerOn && i < k.strikeCount) {
-        double c0 = k.yh + k.vh * ddt - (s.ys + (rin + lin) * ddt) + k.hOff[i];
+        double c0 = k.yh + (k.vh - Fsh * ddt / k.mHead) * ddt -
+                    (s.ys + (rin + lin) * ddt) + k.hOff[i];
         double a = ddt * ddt / meff + ddt / (2.0 * s.Z);
         double cp;
-        double F = solveContact(c0, a, K * k.hKv[i], k.hp, eps, k.cPrev[i], cp);
+        double F = solveContact(c0, a, K * k.hKv[i], k.hp, K2 * k.hKv[i], k.hp2,
+                                eps, k.cPrev[i], cp);
         k.cPrev[i] = cp;
         Fsum += F;
         f2z = (float)(F / (2.0 * s.Z));
@@ -950,8 +1173,10 @@ void Piano::processKey(Key& k, int n, float* bridgeOut) {
     if (aF > peak) peak = aF;
 
     if (k.hammerOn) {
-      k.vh -= Fsum * ddt / k.hm;
+      k.vh -= (Fsum + Fsh) * ddt / k.mHead;
+      k.vS += Fsh * ddt / k.mShank;
       k.yh += k.vh * ddt;
+      k.yS += k.vS * ddt;
       ++k.hammerSamples;
       if (k.hammerSamples > (int)(0.25 * fs) ||
           (k.vh < 0 && k.yh < k.s[0].ys - 0.004))
@@ -987,6 +1212,8 @@ void Piano::process(float* outL, float* outR, int n) {
     sumL[t] = sumR[t] = sumM[t] = 0.f;
     globalCur[t] = 0.f;
   }
+  for (int z = 0; z < ZONES; ++z)
+    for (int t = 0; t < n; ++t) zoneF[z][t] = 0.f;
   for (int i = 0; i < NUM_KEYS; ++i) {
     Key& k = keys[i];
     if (!k.active) continue;
@@ -996,6 +1223,13 @@ void Piano::process(float* outL, float* outR, int n) {
       sumL[t] += b * k.panL;
       sumR[t] += b * k.panR;
       sumM[t] += b;
+    }
+    float* z0 = zoneF[k.zone];
+    float* z1 = zoneF[k.zone + 1];
+    const float w1 = k.zoneW, w0 = 1.f - k.zoneW;
+    for (int t = 0; t < n; ++t) {
+      z0[t] += w0 * bridge[t];
+      z1[t] += w1 * bridge[t];
     }
   }
   for (int t = 0; t < n; ++t) globalPrev[t] = globalCur[t];
@@ -1034,21 +1268,31 @@ void Piano::process(float* outL, float* outR, int n) {
     releaseNoiseEnv = releaseNoiseEnv * relDecay + ((t == 0) ? rImp : 0.f);
     // the key/hammer impact force goes straight into the soundboard; the
     // action itself adds a dull thump, a woody knock and a felt click
-    float knock = knockLow.tick(ex * 0.6f) + knockMid.tick(ex * 0.3f) +
-                  knockClick.tick(noise(noiseSeed) * knockNoiseEnv);
+    float knock = knockClick.tick(noise(noiseSeed) * knockNoiseEnv);
+    for (int i = 0; i < 4; ++i) knock += actG[i] * act[i].tick(ex);
     float rel = releaseBp.tick(noise(noiseSeed) * releaseNoiseEnv);
     float action = knock + rel;
 
     // --- soundboard ---
-    float in = hpSB.tick(sumM[t] + 0.5f * ex) + action;
+    float zin[ZONES];
+    for (int z = 0; z < ZONES; ++z) zin[z] = hpZone[z].tick(zoneF[z][t]);
+    float common = 0.5f * ex + action;  // action noise enters through the case
     float mL = 0.f, mR = 0.f;
     for (int i = 0; i < SB_MODES; ++i) {
+      float in = common;
+      for (int z = 0; z < ZONES; ++z) in += modePhi[z][i] * zin[z];
       float y = modes[i].tick(in);
       mL += modeWL[i] * y;
       mR += modeWR[i] * y;
     }
     mL *= modalNorm;
     mR *= modalNorm;
+    {
+      float rIn = 0.5f * (mL + mR), rOut = 0.f;
+      for (int i = 0; i < 6; ++i) rOut += rimG[i] * rim[i].tick(rIn);
+      mL += rOut;
+      mR += rOut;
+    }
 
     // --- case / rim diffusion ---
     float o[FDN_N];
@@ -1081,24 +1325,54 @@ void Piano::process(float* outL, float* outR, int n) {
     float R = dR * (1.f - 0.8f * sb) + sb * (mR + 0.35f * cR);
 
     // --- room ---
-    float ro[ROOM_N], sum = 0.f;
+    float rin = roomHp.tick(0.5f * (L + R));
+    for (int i = 0; i < 4; ++i) {  // input diffusion
+      float d = diffBuf[i][diffIdx[i]];
+      float v = rin + 0.6f * d;
+      diffBuf[i][diffIdx[i]] = v;
+      rin = d - 0.6f * v;
+      if (++diffIdx[i] >= diffLen[i]) diffIdx[i] = 0;
+    }
+    float ro[ROOM_N];
     for (int i = 0; i < ROOM_N; ++i) {
-      float r = roomBuf[i][roomIdx[i]];
+      // rotate the LFO and read with a modulated, interpolated delay
+      float c = roomModC[i] * roomModCw[i] - roomModS[i] * roomModSw[i];
+      float sn = roomModS[i] * roomModCw[i] + roomModC[i] * roomModSw[i];
+      roomModC[i] = c;
+      roomModS[i] = sn;
+      float dly = roomLen[i] - roomModDepth * (1.f + sn);
+      float rp = roomIdx[i] - dly;
+      while (rp < 0.f) rp += ROOM_MAX;
+      int i0 = (int)rp;
+      float fr = rp - i0;
+      int i1 = i0 + 1;
+      if (i1 >= ROOM_MAX) i1 = 0;
+      float r = roomBuf[i][i0] + fr * (roomBuf[i][i1] - roomBuf[i][i0]);
       roomLpS[i] = (1.f - roomLpA) * r + roomLpA * roomLpS[i];
       ro[i] = roomLpS[i] * roomG[i];
-      sum += ro[i];
     }
-    float hh = sum * (2.f / ROOM_N);
-    float rin = roomHp.tick(0.5f * (L + R));
+    // 16x16 Hadamard (fast Walsh-Hadamard), normalized by 1/4
+    float hv[ROOM_N];
+    for (int i = 0; i < ROOM_N; ++i) hv[i] = ro[i];
+    for (int len = 1; len < ROOM_N; len <<= 1)
+      for (int i = 0; i < ROOM_N; i += len << 1)
+        for (int j = i; j < i + len; ++j) {
+          float a = hv[j], b = hv[j + len];
+          hv[j] = a + b;
+          hv[j + len] = a - b;
+        }
     for (int i = 0; i < ROOM_N; ++i) {
-      roomBuf[i][roomIdx[i]] = ro[i] - hh + rin * ((i * 7 & 4) ? 0.3f : -0.3f);
-      if (++roomIdx[i] >= roomLen[i]) roomIdx[i] = 0;
+      float sign = ((0x6A35u >> i) & 1u) ? 0.35f : -0.35f;
+      roomBuf[i][roomIdx[i]] = 0.25f * hv[i] + sign * rin;
+      if (++roomIdx[i] >= ROOM_MAX) roomIdx[i] = 0;
     }
     float rL = 0.f, rR = 0.f;
-    for (int i = 0; i < ROOM_N; i += 2) {
-      rL += (i & 2) ? ro[i] : -ro[i];
-      rR += (i & 2) ? ro[i + 1] : -ro[i + 1];
+    for (int i = 0; i < ROOM_N; ++i) {
+      rL += ((0x3C96u >> i) & 1u) ? ro[i] : -ro[i];
+      rR += ((0x5AA5u >> i) & 1u) ? ro[i] : -ro[i];
     }
+    rL *= 0.5f;
+    rR *= 0.5f;
     L += roomMix * 0.5f * rL;
     R += roomMix * 0.5f * rR;
 
