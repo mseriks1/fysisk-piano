@@ -28,11 +28,14 @@ constexpr int FIRST_MIDI = 21;
 constexpr int MAX_UNISON = 3;
 constexpr int MAX_AP = 16;
 constexpr int MAX_BQ = 40;
-constexpr int POOL_SIZE = 1 << 19;  // floats for all delay lines (enough for 192 kHz)
+constexpr int POOL_SIZE = 1 << 20;  // floats for all delay lines (two polarizations, up to 192 kHz)
 constexpr int MAX_BLOCK = 256;
 constexpr int FDN_N = 8;
 constexpr int FDN_MAX = 4096;
-constexpr int SB_MODES = 64;
+constexpr int SB_MODES = 96;
+constexpr int BRIDGE_MODES = 16;   // soundboard modes seen by each key's bridge point
+constexpr int LONG_MODES = 3;      // longitudinal string modes
+constexpr int DUPLEX = 2;          // duplex (aliquot) string segments
 constexpr int ROOM_N = 16;
 constexpr int ROOM_MAX = 16384;
 
@@ -51,6 +54,16 @@ struct Delay {
   }
 };
 
+struct Biquad {
+  float b0, b1, b2, a1, a2, z1, z2;
+  inline float tick(float x) {
+    float y = b0 * x + z1;
+    z1 = b1 * x - a1 * y + z2;
+    z2 = b2 * x - a2 * y;
+    return y;
+  }
+};
+
 struct String {
   Delay A, B1, B2;
   float thC, thS;          // Thiran fractional delay allpass
@@ -60,6 +73,13 @@ struct String {
   int nb;                  // number of second-order dispersion allpasses
   float bqA1[MAX_BQ], bqA2[MAX_BQ], bqS1[MAX_BQ], bqS2[MAX_BQ];
   float lossB0, lossP, lossS;  // one-pole loss filter
+  // horizontal polarization: same filters, own states and slight detuning
+  Delay hA, hB1, hB2;
+  float thC2, thS2;
+  float apS2[MAX_AP];
+  float bqS1h[MAX_BQ], bqS2h[MAX_BQ];
+  float lossS2;
+  float xh;
   float Z;                 // wave impedance (kg/s)
   float ys;                // string displacement at hammer point (m)
   float x;                 // scratch: filtered wave arriving at bridge
@@ -72,8 +92,23 @@ struct Key {
   int midi;
   int n;                   // number of unison strings
   String s[MAX_UNISON];
-  float coef[MAX_UNISON];  // junction coefficients 2*Z_i/(sum Z + Zb)
-  float Zb;                // bridge impedance seen by this key
+  float Zb;                // resistive part of the bridge impedance (kg/s)
+  // bridge admittance Y(z) = 1/Zb + sum of soundboard modes (velocity/force)
+  float bmB0[BRIDGE_MODES], bmA1[BRIDGE_MODES], bmA2[BRIDGE_MODES];
+  float bmZ1[BRIDGE_MODES], bmZ2[BRIDGE_MODES];
+  float y0;                // instantaneous admittance (1/Zb + sum b0)
+  float sumZ;              // sum of string impedances
+  float yH, chi;           // horizontal-polarization admittance and V->H coupling
+  bool struck;             // horizontal polarization only runs for struck keys
+  // longitudinal modes and duplex segments
+  int nL, nD;
+  Biquad lres[LONG_MODES];
+  Biquad dres[DUPLEX];
+  float lGain, dGain;
+  // hammer felt hysteresis
+  double hAlpha;
+  double cPrev[MAX_UNISON];
+  float hOff[MAX_UNISON], hKv[MAX_UNISON];  // uneven hammer contact per string
   float f1;                // target frequency of first partial (Hz)
   float B;                 // inharmonicity coefficient
   float loopLen;           // nominal loop length in samples
@@ -99,15 +134,6 @@ struct Key {
   float prevFb[MAX_BLOCK];
 };
 
-struct Biquad {
-  float b0, b1, b2, a1, a2, z1, z2;
-  inline float tick(float x) {
-    float y = b0 * x + z1;
-    z1 = b1 * x - a1 * y + z2;
-    z2 = b2 * x - a2 * y;
-    return y;
-  }
-};
 
 enum Param {
   P_VOLUME = 0,         // output gain (0..2), default 1
@@ -144,6 +170,7 @@ class Piano {
   void designKey(int k);
   void designString(Key& key, String& s, double f1, double Tint, double Thf,
                     double fhf, float*& poolPtr);
+  void allocateBuffers();
   void activate(Key& k);
   void deactivate(Key& k);
   void updateDamper(Key& k);
@@ -166,6 +193,8 @@ class Piano {
   float modalNorm;
   // action noises
   float pendingKnock, pendingKnockTreble, pendingRelease;
+  float knockAmp, knockTreble;
+  int knockPos, knockLen;
   float knockNoiseEnv, releaseNoiseEnv;
   unsigned noiseSeed;
   Biquad knockLow, knockMid, knockClick, releaseBp;

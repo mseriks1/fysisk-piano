@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build dist
 clang++ --target=wasm32 -O3 -std=c++17 -nostdlib -fno-exceptions -fno-rtti \
   -ffreestanding -DPIANO_FREESTANDING -msimd128 \
-  -Wl,--no-entry -Wl,-z,stack-size=1048576 -Wl,--initial-memory=8388608 \
+  -Wl,--no-entry -Wl,-z,stack-size=1048576 -Wl,--initial-memory=16777216 \
   -o build/piano.wasm engine/piano.cpp engine/wasm_api.cpp
 python3 - <<'PY'
 import base64
