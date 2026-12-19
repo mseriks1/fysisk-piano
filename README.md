@@ -15,13 +15,14 @@ Du kan spille med musen, med tastaturet på Macen eller med et MIDI-keyboard.
 | Strenger | Digital waveguide som er delt der hammeren treffer. 1–3 strenger per tone, hver med to svingeplan (vertikalt og horisontalt) som er litt ulikt stemt. |
 | Strengemål | Lengde, diameter og spenning regnes fra en ekte mensur. Diskanten har rene stålstrenger, og bassen (til og med B2) har stålkjerne med kobbervikling. Impedansen er `Z = √(Tμ)`. |
 | Inharmonisitet | Allpass-kaskader. Det brukes andreordens filtre i bassen og førsteordens i diskanten, og de tilpasses slik at overtonene treffer `f_k = k·f0·√(1+Bk²)`. |
-| Tap | Fysiske tap i strengen: luftmotstand, indre friksjon i metallet og viskoelastisk bøyetap som øker med `Bk²` (mer i viklede strenger). Et énpolsfilter tilpasses disse over alle partialene, og grunntonen treffes nøyaktig. |
+| Tap | Fysiske tap i strengen: luftmotstand, indre friksjon i metallet og viskoelastisk bøyetap som øker med `Bk²` (mer i viklede strenger). Et énpolsfilter tilpasses disse over alle partialene, og grunntonen treffes nøyaktig. Hver streng i et kor har litt ulik stivhet, og koret er stemt innen en brøkdel av en cent. |
 | Hammer | Hode med to filtlag (myk ytterfilt over hard underfilt) og hysterese, montert på et fleksibelt treskaft (to masser). Løses implisitt mot strengens impedans. Treffet er litt ujevnt fordelt på unison-strengene. |
 | Steg | Admittansen består av en resistiv del og 16 moder fra resonansbunnen, valgt der hver tangent sitter på steget. Vertikalt plan kobles sterkt og horisontalt svakt, og det gir dobbel utklingning og svevninger. |
 | Strengelyd | Spenningsmodulasjon (fantompartialer) og longitudinale moder (×12–22 grunntonen) i bass og mellomregister. Duplex-segmenter i diskanten. |
-| Dempere | Demperne slipper og lander med en kort overgang. Over F#6 er det ingen dempere. |
+| Dempere | Demperne slipper og lander med en kort overgang. Over F#6 er det ingen dempere, og de strengene klinger alltid med sympatetisk. |
 | Pedaler | Sustain-pedalen lar alle strenger resonere sympatetisk. Una corda gjør at hammeren treffer færre strenger, med mykere filt. |
-| Resonansbunn | En ortotrop granplate med ribber og bombering: 160 moder med tap og utstråling som følger frekvensen. Steget driver platen i 8 soner, og stereo kommer fra to lyttepunkter. |
+| Resonansbunn | En ortotrop granplate med ribber og bombering: 160 moder med tap og utstråling som følger frekvensen. Steget driver platen i 8 soner. Modene er utjevnet slik at bunnen farger lyden ujevnt mode for mode uten å vippe klangbalansen. Over og mellom platemodene tar et tett nettverk (16 linjer, Hadamard) over, slik bunnen oppfører seg når modene overlapper. Nesten all lyd går gjennom bunnen, ikke rett fra strengene. |
+| Mikrofoner | To mikrofoner hører hver mode med ulik styrke og fase (gangforskjell), pluss tidlige refleksjoner fra lokk og gulv. Det gir et bredt, lite korrelert stereobilde som i ekte opptak. |
 | Kropp og mekanikk | Rammen (6 moder), en kasse-FDN og treverket i mekanikken (tangentbunn, tangent, mekanikkbjelke og hammerskaft) som klinger når tangenten treffer bunnen. |
 | Rom | 4 diffusorer inn i et Hadamard-FDN med 16 modulerte linjer, uten metallisk ringing. |
 

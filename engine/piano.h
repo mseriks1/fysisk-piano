@@ -40,6 +40,8 @@ constexpr int LONG_MODES = 3;      // longitudinal string modes
 constexpr int DUPLEX = 2;          // duplex (aliquot) string segments
 constexpr int ROOM_N = 16;
 constexpr int ROOM_MAX = 16384;
+constexpr int BHF_N = 16;      // dense high-frequency soundboard network
+constexpr int BHF_MAX = 1024;
 
 struct Delay {
   float* buf;
@@ -212,6 +214,9 @@ class Piano {
   Biquad modes[SB_MODES];
   float modePhi[ZONES][SB_MODES];  // mode shape at each bridge zone
   float modeWL[SB_MODES], modeWR[SB_MODES];
+  // in-phase and quadrature pickup per mode and microphone
+  float modeAL[SB_MODES], modeBL[SB_MODES], modeAR[SB_MODES], modeBR[SB_MODES];
+  float modeCw[SB_MODES], modeInvSw[SB_MODES], modePrev[SB_MODES];
   float modalNorm;
   float zoneF[ZONES][MAX_BLOCK];
   Biquad hpZone[ZONES];
@@ -228,6 +233,17 @@ class Piano {
   Biquad knockLow, knockMid, knockClick, releaseBp;
   // room
   float roomBuf[ROOM_N][ROOM_MAX];
+  // dense part of the soundboard above the plate modes
+  float bhfBuf[BHF_N][BHF_MAX];
+  int bhfLen[BHF_N], bhfIdx[BHF_N];
+  float bhfB0[BHF_N], bhfP[BHF_N], bhfS[BHF_N];
+  Biquad bhfHpA[2], bhfHpB[2];
+  float bhfGain, directGain;
+  // early reflections (lid, floor, nearby walls)
+  static constexpr int ER_MAX = 4096;
+  float erBufL[ER_MAX], erBufR[ER_MAX];
+  int erIdx, erTapL[4], erTapR[4];
+  float erGL[4], erGR[4], erMix;
   int roomLen[ROOM_N], roomIdx[ROOM_N];
   float roomLpS[ROOM_N], roomLpA, roomG[ROOM_N];
   float roomModC[ROOM_N], roomModS[ROOM_N], roomModCw[ROOM_N], roomModSw[ROOM_N];
