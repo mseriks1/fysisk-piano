@@ -278,7 +278,7 @@ void Piano::init(double sampleRate) {
     fdnIdx[i] = 0;
     for (int j = 0; j < FDN_MAX; ++j) fdnBuf[i][j] = 0.f;
     fdnLpS[i] = 0.f;
-    double T60 = 0.55;
+    double T60 = tune("CT60", 0.3);
     fdnG[i] = (float)pm::exp(-LN1000 * len / (fs * T60));
     fdnLpA[i] = (float)pm::exp(-TWO_PI * 2500.0 / fs);
   }
@@ -289,10 +289,12 @@ void Piano::init(double sampleRate) {
   // per-line absorption models this; it carries everything the plate modes
   // do not, so the strings are heard through wood rather than directly.
   {
-    const double bMs[BHF_N] = {0.53, 0.71, 0.89, 1.13, 1.37, 1.61, 1.87, 2.11,
-                               2.39, 2.71, 2.97, 3.31, 3.59, 3.89, 4.27, 4.73};
+    // irregular lengths (no simple ratios between them, so no frequency is
+    // favoured by several lines at once)
+    const double bMs[BHF_N] = {0.613, 0.857, 1.031, 1.327, 1.493, 1.759, 2.017, 2.287,
+                               2.531, 2.843, 3.109, 3.391, 3.677, 3.967, 4.351, 4.799};
     const double fa = 1000.0, fb = 6000.0;
-    const double Ta = tune("BT1", 0.12), Tb = tune("BT6", 0.03);
+    const double Ta = tune("BT1", 0.04), Tb = tune("BT6", 0.02);
     for (int i = 0; i < BHF_N; ++i) {
       int len = (int)(bMs[i] * 0.001 * fs);
       if (len >= BHF_MAX) len = BHF_MAX - 1;
@@ -340,7 +342,7 @@ void Piano::init(double sampleRate) {
     }
     for (int j = 0; j < ER_MAX; ++j) erBufL[j] = erBufR[j] = 0.f;
     erIdx = 0;
-    erMix = (float)tune("ER", 1.0);
+    erMix = (float)tune("ER", 0.7);
   }
 
   // Room: input diffusion (4 allpasses) into a 16-line FDN with a
@@ -422,7 +424,7 @@ void Piano::designPlate() {
     double fp = scale * cf[i];
     double f = pm::sqrt(fc * fc + fp * fp);
     if (f > 0.45 * fs) f = 0.45 * fs;
-    double eta = 0.022 + 8e-6 * f;
+    double eta = (0.022 + 8e-6 * f) * tune("ETA", 1.3);
     plateF[i] = f;
     plateQ[i] = 1.0 / eta;
     plateM[i] = cm[i];
@@ -481,6 +483,19 @@ void Piano::designPlate() {
         P[i] = acc / 9.0;
       }
       for (int i = 0; i < SB_MODES; ++i) c[i] /= pm::sqrt(P[i] + 1e-12);
+    }
+    // isolated modes must not be blown up into whistles: limit the
+    // correction relative to the typical one
+    {
+      static double srt[SB_MODES];
+      for (int i = 0; i < SB_MODES; ++i) srt[i] = c[i];
+      for (int i = 1; i < SB_MODES; ++i) {
+        double v = srt[i]; int j = i - 1;
+        while (j >= 0 && srt[j] > v) { srt[j + 1] = srt[j]; --j; }
+        srt[j + 1] = v;
+      }
+      double cap = tune("CCAP", 2.0) * srt[SB_MODES / 2];
+      for (int i = 0; i < SB_MODES; ++i) if (c[i] > cap) c[i] = cap;
     }
     for (int i = 0; i < SB_MODES; ++i) {
       modeWL[i] = (float)(modeWL[i] * c[i]);
@@ -634,7 +649,7 @@ void Piano::designKey(int k) {
         if (!used[c] && sc[c] > bv) { bv = sc[c]; best = c; }
       used[best] = true;
       double f = plateF[best], q = plateQ[best];
-      double amp = Ytarget * 2.4 * sc[best];
+      double amp = Ytarget * tune("BMA", 2.4) * sc[best];
       double w = TWO_PI * f / fs, cw = pm::cos(w), sw = pm::sin(w);
       double alpha = sw / (2 * q), a0 = 1 + alpha;
       key.bmB0[m] = (float)(amp * alpha / a0);
@@ -1213,7 +1228,7 @@ void Piano::processKey(Key& k, int n, float* bridgeOut) {
   const double K2 = k.hK2 * params[P_HARDNESS] * k.feltScale;
   const double eps = k.hAlpha / ddt;
   const float nlG = 1.5f * params[P_STRINGNL] * k.nlGain;
-  const float lG = 50.0f * params[P_STRINGNL] * k.lGain;
+  const float lG = (float)tune("LG", 15.0) * params[P_STRINGNL] * k.lGain;
   const float hFrac = 0.15f;  // hammer is never perfectly vertical
   const bool horiz = k.struck;
   const float sumZ = k.sumZ;
@@ -1506,8 +1521,9 @@ void Piano::process(float* outL, float* outR, int n) {
     float dL = hpL.tick(sumL[t] + 0.5f * action);
     float dR = hpR.tick(sumR[t] + 0.5f * action);
     const float dW = 1.f - sb * (1.f - directGain);
-    float L = dL * dW + sb * (mL + bL + 0.35f * cL);
-    float R = dR * dW + sb * (mR + bR + 0.35f * cR);
+    static const float caseMix = (float)tune("CM", 0.35);
+    float L = dL * dW + sb * (mL + bL + caseMix * cL);
+    float R = dR * dW + sb * (mR + bR + caseMix * cR);
     {
       // each reflection reaches the opposite microphone, seeing the board
       // from the other side
