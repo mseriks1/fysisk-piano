@@ -52,17 +52,17 @@ const Pt kBeta[] = {{21, 0.120}, {60, 0.122}, {84, 0.10}, {96, 0.08},
 // that is level up to F#6 and falls 6 dB towards C8. Re-measure with
 // tools/analysis when the board or string model changes.
 const float kVoiceDb[88] = {
-    0.1f, 0.9f, 0.9f, 1.5f, 2.1f, 2.3f, 2.5f, 2.7f,
-    2.3f, 1.6f, -1.1f, -0.5f, 0.2f, 1.5f, -0.8f, -0.3f,
-    -1.0f, 0.7f, 0.3f, 1.2f, -1.0f, -0.5f, -0.8f, 0.6f,
-    2.2f, -1.0f, -0.7f, 6.4f, 1.1f, 1.4f, 3.6f, 1.0f,
-    0.3f, 0.8f, -0.1f, 0.5f, 2.0f, 0.6f, -0.3f, 0.2f,
-    2.0f, 2.5f, 5.3f, 5.5f, 1.7f, 1.9f, 1.1f, -0.2f,
-    -0.3f, 0.2f, 1.3f, -0.2f, -1.2f, -7.6f, -6.4f, -6.0f,
-    -6.6f, -3.9f, -1.4f, -4.9f, -5.8f, 3.8f, 1.4f, 0.2f,
-    1.4f, 2.2f, 1.5f, -1.2f, 1.8f, -0.1f, 1.3f, 0.4f,
-    3.0f, 2.6f, 4.7f, 1.8f, -1.1f, -5.6f, -0.1f, -0.1f,
-    -1.4f, 2.1f, 6.5f, 12.0f, 12.0f, 8.3f, 12.0f, 9.2f,
+    0.3f, 0.9f, 1.1f, 1.9f, 2.1f, 2.5f, 2.6f, 2.7f,
+    2.6f, 1.7f, -1.9f, -1.1f, -0.7f, -0.3f, -0.6f, -0.3f,
+    -1.0f, -1.6f, -0.2f, 0.7f, -1.3f, -0.4f, -1.0f, 0.7f,
+    0.7f, -0.6f, -0.7f, 4.4f, 0.9f, -0.1f, 2.7f, 0.9f,
+    0.2f, 0.5f, -0.2f, 0.4f, 2.1f, 0.7f, -0.4f, 0.2f,
+    1.7f, 2.0f, 5.2f, 5.4f, 2.1f, 2.0f, 1.2f, -0.0f,
+    -0.4f, 0.1f, 1.2f, -0.1f, -1.2f, -7.5f, -6.1f, -5.9f,
+    -6.4f, -3.9f, -1.1f, -4.9f, -5.9f, 4.0f, 1.5f, 0.6f,
+    1.3f, 1.8f, 1.5f, -0.6f, 1.6f, 0.0f, 1.8f, 0.4f,
+    3.3f, 3.0f, 5.0f, 2.0f, -1.2f, -5.2f, -0.3f, -0.4f,
+    -0.9f, 3.3f, 5.9f, 14.0f, 14.0f, 7.8f, 14.0f, 9.6f,
 };
 
 // Hammer mass (g), felt exponent, contact time at 2 m/s (ms).
@@ -629,19 +629,26 @@ void Piano::designKey(int k) {
     String& s = key.s[i];
     s.Z = (float)Z;
     sumZ += Z;
-    double fi = f1 * pm::pow(2.0, det[i] / 1200.0);
-    // no two strings are exactly alike: +-2.5% in stiffness, so the upper
-    // partials of the unison drift apart irregularly
-    const float B0 = key.B;
-    key.B = (float)(B0 * (1.0 + 0.05 * (rnd(seed) - 0.5)));
-    designString(key, s, fi, Tint, lt, dummy);
-    key.B = B0;
+    // All strings of a unison share one dispersion and loss design (the
+    // same wire, same length), so their partials keep the same relative
+    // tuning all the way up. Designing each detuned string separately gave
+    // each its own small partial errors, which beat like a honky-tonk.
+    // The detuning is then applied to the fractional delay alone.
+    designString(key, s, f1, Tint, lt, dummy);
+    {
+      double D = s.loopDelay;
+      double d = (1.0 - s.thC) / (1.0 + s.thC);
+      d += D * (pm::pow(2.0, -det[i] / 1200.0) - 1.0);
+      if (d < 0.1) d = 0.1;
+      if (d > 2.5) d = 2.5;
+      s.thC = (float)((1 - d) / (1 + d));
+    }
     // horizontal polarization: a fraction of a cent away from the vertical
     double hdet = (0.08 + 0.25 * rnd(seed)) * (rnd(seed) < 0.5 ? -1 : 1) *
                   params[P_DETUNE];
     double D = s.loopDelay;
     double dh = (1.0 - s.thC) / (1.0 + s.thC);
-    dh += D * (pm::pow(2.0, -hdet / 1200.0) - 1.0);
+    dh += D * (pm::pow(2.0, -hdet / 1200.0) - 1.0);  // relative to this string
     if (dh < 0.1) dh = 0.1;
     if (dh > 2.5) dh = 2.5;
     s.thC2 = (float)((1 - dh) / (1 + dh));
