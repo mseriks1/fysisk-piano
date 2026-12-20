@@ -100,6 +100,7 @@ struct String {
 };
 
 struct Key {
+  float voice;  // voicing gain on the radiated sound
   int midi;
   int n;                   // number of unison strings
   String s[MAX_UNISON];
@@ -228,6 +229,8 @@ class Piano {
   float pendingKnock, pendingKnockTreble, pendingRelease;
   float knockAmp, knockTreble;
   int knockPos, knockLen;
+  int relPos, relLen;
+  float relAmp;
   float knockNoiseEnv, releaseNoiseEnv;
   unsigned noiseSeed;
   Biquad knockLow, knockMid, knockClick, releaseBp;

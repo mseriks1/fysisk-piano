@@ -46,11 +46,30 @@ const Pt kT60[] = {{21, 15}, {36, 10.5}, {48, 5.5}, {60, 2.8}, {72, 3.2},
 // Relative hammer strike position along the string.
 const Pt kBeta[] = {{21, 0.120}, {60, 0.122}, {84, 0.10}, {96, 0.08},
                     {108, 0.06}};
+// Voicing (dB per key, A0..C8): evens out the loudness from key to key, as a
+// piano technician does by needling or hardening hammers. Measured on the
+// model at velocity 100 (A-weighted, first 0.8 s) against a smooth target
+// that is level up to F#6 and falls 6 dB towards C8. Re-measure with
+// tools/analysis when the board or string model changes.
+const float kVoiceDb[88] = {
+    0.1f, 0.9f, 0.9f, 1.5f, 2.1f, 2.3f, 2.5f, 2.7f,
+    2.3f, 1.6f, -1.1f, -0.5f, 0.2f, 1.5f, -0.8f, -0.3f,
+    -1.0f, 0.7f, 0.3f, 1.2f, -1.0f, -0.5f, -0.8f, 0.6f,
+    2.2f, -1.0f, -0.7f, 6.4f, 1.1f, 1.4f, 3.6f, 1.0f,
+    0.3f, 0.8f, -0.1f, 0.5f, 2.0f, 0.6f, -0.3f, 0.2f,
+    2.0f, 2.5f, 5.3f, 5.5f, 1.7f, 1.9f, 1.1f, -0.2f,
+    -0.3f, 0.2f, 1.3f, -0.2f, -1.2f, -7.6f, -6.4f, -6.0f,
+    -6.6f, -3.9f, -1.4f, -4.9f, -5.8f, 3.8f, 1.4f, 0.2f,
+    1.4f, 2.2f, 1.5f, -1.2f, 1.8f, -0.1f, 1.3f, 0.4f,
+    3.0f, 2.6f, 4.7f, 1.8f, -1.1f, -5.6f, -0.1f, -0.1f,
+    -1.4f, 2.1f, 6.5f, 12.0f, 12.0f, 8.3f, 12.0f, 9.2f,
+};
+
 // Hammer mass (g), felt exponent, contact time at 2 m/s (ms).
 const Pt kHMass[] = {{21, 11.0}, {48, 9.5}, {60, 8.7}, {84, 6.8}, {108, 4.5}};
 const Pt kHExp[] = {{21, 2.4}, {60, 3.0}, {84, 3.3}, {108, 3.5}};
 const Pt kHContact[] = {{21, 3.0}, {48, 2.4}, {60, 2.0}, {72, 2.4},
-                         {84, 3.2}, {96, 2.2}, {108, 1.4}};
+                         {84, 3.2}, {96, 1.4}, {108, 0.7}};
 // Longitudinal fundamental / transverse fundamental (Conklin-like values).
 const Pt kLongRatio[] = {{21, 22}, {36, 18}, {48, 16}, {60, 14}, {76, 12}};
 // Felt hysteresis time constant (s), simplified Stulov / Hunt-Crossley.
@@ -378,17 +397,20 @@ void Piano::init(double sampleRate) {
   // Action noises: key bed thump, hammer/shank knock, felt click, damper
   designBandpass(knockLow, 95.0, 2.5, fs);
   designBandpass(knockMid, 420.0, 2.0, fs);
-  designBandpass(knockClick, 2600.0, 1.2, fs);
-  designBandpass(releaseBp, 900.0, 1.0, fs);
+  designBandpass(knockClick, 1400.0, 0.8, fs);  // hammer felt leaving the jack
+  designLowpass(releaseBp, 380.0, 0.7, fs);      // damper felt settling
   pendingKnock = pendingKnockTreble = pendingRelease = 0.f;
   knockAmp = knockTreble = 0.f;
-  knockLen = (int)(0.0012 * fs);
+  knockLen = (int)(0.003 * fs);   // key hitting the keybed cloth
   knockPos = knockLen;
+  relLen = (int)(0.006 * fs);     // key returning onto the back rail felt
+  relPos = relLen;
+  relAmp = 0.f;
   knockNoiseEnv = releaseNoiseEnv = 0.f;
   noiseSeed = 12345u;
 
   dcxL = dcyL = dcxR = dcyR = 0.f;
-  outGain = 0.0035f;
+  outGain = 0.005f;
   symCoef = 1.0f / 40000.0f;
 }
 
@@ -551,6 +573,7 @@ void Piano::designKey(int k) {
   key.f1 = (float)f1;
   key.B = (float)interp(kB, midi, true);
   key.n = numStrings(key.midi);
+  key.voice = (float)pm::pow(10.0, kVoiceDb[key.midi - 21] / 20.0);
   key.loopLen = (float)(fs / f1);
 
   PhysString ps = physString(midi, f1, key.B);
@@ -1378,8 +1401,9 @@ void Piano::process(float* outL, float* outR, int n) {
     Key& k = keys[i];
     if (!k.active) continue;
     processKey(k, n, bridge);
+    const float vg = k.voice;
     for (int t = 0; t < n; ++t) {
-      float b = bridge[t];
+      float b = bridge[t] *= vg;
       sumL[t] += b * k.panL;
       sumR[t] += b * k.panR;
       sumM[t] += b;
@@ -1400,46 +1424,58 @@ void Piano::process(float* outL, float* outR, int n) {
   const float hn = params[P_HAMMERNOISE];
   const float g = outGain * params[P_VOLUME];
   const float inv8 = 0.35355339f;  // 1/sqrt(8)
-  const float knockDecay = (float)pm::exp(-1.0 / (0.0035 * fs));
-  const float relDecay = (float)pm::exp(-1.0 / (0.025 * fs));
+  const float knockDecay = (float)pm::exp(-1.0 / (0.002 * fs));
+  const float relDecay = (float)pm::exp(-1.0 / (0.018 * fs));
   // action noise excitation for this block (scaled to bridge-force units)
-  const float knockScale = 120.0f * hn;
+  const float knockScale = 70.0f * hn;
   if (pendingKnock > 0.f) {
-    // raised-cosine force pulse into the soundboard (hammer + key impact)
+    // raised-cosine force pulse: the key bottoming on the keybed
     knockAmp = pendingKnock * knockScale;
     knockTreble = pendingKnockTreble * knockScale;
     knockPos = 0;
   }
-  float kImp = 0.f, kTre = 0.f;
-  float rImp = pendingRelease * 6.0f * hn;
+  if (pendingRelease > 0.f) {
+    // a released key falls back onto soft felt: slower, much weaker pulse
+    relAmp = pendingRelease * 4.0f * hn;
+    relPos = 0;
+  }
+  float rImp = pendingRelease * 0.6f * hn;
   pendingKnock = pendingKnockTreble = pendingRelease = 0.f;
+  // how strongly each action part answers the key hitting the keybed and
+  // the key returning to rest (the return mostly moves the key stick)
+  static const float relW[4] = {0.15f, 0.6f, 0.25f, 0.05f};
 
   for (int t = 0; t < n; ++t) {
     // --- action noises ---
-    float ex = kImp, exT = kTre;
+    float ex = 0.f, exT = 0.f, exR = 0.f;
     if (knockPos < knockLen) {
       float w = 0.5f - 0.5f * (float)pm::cos(TWO_PI * (knockPos + 0.5) / knockLen);
       ex = knockAmp * w;
       exT = knockTreble * w;
       ++knockPos;
     }
+    if (relPos < relLen) {
+      float w = 0.5f - 0.5f * (float)pm::cos(TWO_PI * (relPos + 0.5) / relLen);
+      exR = relAmp * w;
+      ++relPos;
+    }
     const float invLen = 1.0f / (float)knockLen;
-    knockNoiseEnv = knockNoiseEnv * knockDecay + (exT + 0.3f * ex) * invLen;
+    knockNoiseEnv = knockNoiseEnv * knockDecay + 0.15f * (exT + 0.3f * ex) * invLen;
     releaseNoiseEnv = releaseNoiseEnv * relDecay + ((t == 0) ? rImp : 0.f);
-    // the key/hammer impact force goes straight into the soundboard; the
-    // action itself adds a dull thump, a woody knock and a felt click
+    // woody thump of the action, a faint felt click, and the damper felt
     float knock = knockClick.tick(noise(noiseSeed) * knockNoiseEnv);
-    for (int i = 0; i < 4; ++i) knock += actG[i] * act[i].tick(ex);
+    for (int i = 0; i < 4; ++i) knock += actG[i] * act[i].tick(ex + relW[i] * exR);
     float rel = releaseBp.tick(noise(noiseSeed) * releaseNoiseEnv);
     float action = knock + rel;
 
     // --- soundboard ---
     float zin[ZONES];
     for (int z = 0; z < ZONES; ++z) zin[z] = hpZone[z].tick(zoneF[z][t]);
-    float common = 0.5f * ex + action;  // action noise enters through the case
+    float common = 0.3f * ex + 0.5f * action;  // through the case into the board
     float mL = 0.f, mR = 0.f;
     for (int i = 0; i < SB_MODES; ++i) {
-      float in = common;
+      // the keybed and case reach the board through the rim, not evenly
+      float in = common * modePhi[ZONES / 2][i];
       for (int z = 0; z < ZONES; ++z) in += modePhi[z][i] * zin[z];
       float y = modes[i].tick(in);
       // quadrature of the (narrow band) mode output
@@ -1521,9 +1557,11 @@ void Piano::process(float* outL, float* outR, int n) {
     float dL = hpL.tick(sumL[t] + 0.5f * action);
     float dR = hpR.tick(sumR[t] + 0.5f * action);
     const float dW = 1.f - sb * (1.f - directGain);
+    // the action and keybed are heard directly from the case
+    static const float actMix = (float)tune("AM", 0.5);
     static const float caseMix = (float)tune("CM", 0.35);
-    float L = dL * dW + sb * (mL + bL + caseMix * cL);
-    float R = dR * dW + sb * (mR + bR + caseMix * cR);
+    float L = dL * dW + sb * (mL + bL + caseMix * cL) + actMix * action;
+    float R = dR * dW + sb * (mR + bR + caseMix * cR) + actMix * action;
     {
       // each reflection reaches the opposite microphone, seeing the board
       // from the other side
