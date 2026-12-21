@@ -851,12 +851,39 @@ void Piano::designString(Key& key, String& s, double f1, double Tint,
     if (wOfK(k) * fs / TWO_PI < fmax) K = k; else break;
   }
 
-  // Given a dispersion phase-lag function, fix the bulk delay + Thiran so
-  // partial 1 is exact, and return the worst partial error in cents.
+  // Given a dispersion phase-lag function, set the bulk delay + Thiran and
+  // return the tuning error in cents. The delay is chosen by weighted least
+  // squares over the partials (weight 1/k), so the low partials, which carry
+  // the pitch and the timbre, agree with each other: an error that leaves
+  // the octave or twelfth out of tune with the fundamental sounds like a
+  // chord rather than one note. The returned error is the weighted rms.
   struct Fit { int N; double d; double err; };
   auto finalize = [&](auto dispLag) {
     Fit r{0, 0.0, 1e9};
-    double Dneed = (TWO_PI - dispLag(w1) - lossLag(w1)) / w1;
+    double Dneed0 = (TWO_PI - dispLag(w1) - lossLag(w1)) / w1;
+    if (Dneed0 < 3.5) return r;
+    // phase error at partial k for bulk delay D (ideal fractional delay)
+    auto Lk = [&](double w, double D) { return w * D + lossLag(w) + dispLag(w); };
+    auto centsAt = [&](int k, double D) {
+      double wk = wOfK(k);
+      double e = Lk(wk, D) - TWO_PI * k;
+      double h = 1e-5;
+      double dL = (Lk(wk + h, D) - Lk(wk - h, D)) / (2 * h);
+      return 1200.0 * pm::log((wk - e / dL) / wk) / 0.69314718055994530942;
+    };
+    int step = K > 40 ? 2 : 1;
+    // cents are linear in D: fit by weighted least squares
+    double sw = 0, swc = 0, sws = 0;
+    double h = 1e-3;
+    for (int k = 1; k <= (K > 1 ? K : 1); k += (k == 1 ? 1 : step)) {
+      double wgt = 1.0 / k;
+      double c0 = centsAt(k, Dneed0);
+      double sl = (centsAt(k, Dneed0 + h) - c0) / h;
+      sw += wgt * sl * sl;
+      swc += wgt * sl * c0;
+      sws += wgt;
+    }
+    double Dneed = Dneed0 - (sw > 0 ? swc / sw : 0.0);
     int N = (int)pm::floor(Dneed - 0.5);
     if (N < 3) return r;
     double d = Dneed - N;
@@ -870,18 +897,17 @@ void Piano::designString(Key& key, String& s, double f1, double Tint,
     auto L = [&](double w) {
       return w * N + w * apDelay(w, cth) + lossLag(w) + dispLag(w);
     };
-    double err = 0.0;
-    int step = K > 40 ? 2 : 1;
-    for (int k = 2; k <= K; k += step) {
+    double acc = 0.0, wacc = 0.0;
+    for (int k = 1; k <= (K > 1 ? K : 1); k += (k == 1 ? 1 : step)) {
       double wk = wOfK(k);
       double e = L(wk) - TWO_PI * k;
-      double h = 1e-5;
-      double dL = (L(wk + h) - L(wk - h)) / (2 * h);
-      double dw = -e / dL;
-      double cents = 1200.0 * pm::log((wk + dw) / wk) / 0.69314718055994530942;
-      if (pm::fabs(cents) > err) err = pm::fabs(cents);
+      double hh = 1e-5;
+      double dL = (L(wk + hh) - L(wk - hh)) / (2 * hh);
+      double cents = 1200.0 * pm::log((wk - e / dL) / wk) / 0.69314718055994530942;
+      acc += cents * cents / k;
+      wacc += 1.0 / k;
     }
-    r.N = N; r.d = d; r.err = err;
+    r.N = N; r.d = d; r.err = pm::sqrt(acc / wacc);
     return r;
   };
 
