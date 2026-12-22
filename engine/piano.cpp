@@ -77,7 +77,7 @@ const Pt kLongRatio[] = {{21, 22}, {36, 18}, {48, 16}, {60, 14}, {76, 12}};
 const Pt kShankF[] = {{21, 450}, {60, 650}, {108, 1100}};
 const Pt kHAlpha[] = {{21, 6e-5}, {60, 4e-5}, {108, 2e-5}};
 // Strength of the tension-modulation term (phantom partials), per key.
-const Pt kNL[] = {{21, 2.0}, {40, 1.6}, {55, 0.3}, {72, 0.08}, {108, 0.03}};
+const Pt kNL[] = {{21, 2.0}, {36, 1.2}, {44, 0.45}, {55, 0.15}, {72, 0.05}, {108, 0.02}};
 // Unison detuning scale (tuners keep the treble unisons tighter in cents).
 const Pt kDetScale[] = {{21, 1.0}, {60, 1.0}, {72, 0.7}, {84, 0.35}, {108, 0.25}};
 // Damped decay time (s) when the damper is on the string.
