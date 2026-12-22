@@ -24,10 +24,19 @@ Du kan spille med musen, med tastaturet på Macen eller med et MIDI-keyboard.
 | Resonansbunn | En ortotrop granplate med ribber og bombering: 160 moder med tap og utstråling som følger frekvensen. Steget driver platen i 8 soner. Modene er utjevnet slik at bunnen farger lyden ujevnt mode for mode uten å vippe klangbalansen. Over og mellom platemodene tar et tett nettverk (16 linjer, Hadamard) over, slik bunnen oppfører seg når modene overlapper. Nesten all lyd går gjennom bunnen, ikke rett fra strengene. |
 | Mikrofoner | To mikrofoner hører hver mode med ulik styrke og fase (gangforskjell), pluss tidlige refleksjoner fra lokk og gulv. Det gir et bredt, lite korrelert stereobilde som i ekte opptak. |
 | Kropp og mekanikk | Rammen (6 moder), en kasse-FDN og treverket i mekanikken (tangentbunn, tangent, mekanikkbjelke og hammerskaft) som klinger når tangenten treffer bunnen. |
-| Rom | 4 diffusorer inn i et Hadamard-FDN med 16 modulerte linjer, uten metallisk ringing. |
+| Rom | 4 diffusorer inn i et Hadamard-FDN med 16 modulerte linjer, uten metallisk ringing. Seks romtyper (Studio, Room, Chamber, Hall, Church, Plate) med egen størrelse, klangtid, absorpsjon og predelay. |
+| Pedalstøy | Valgfri: trestangen og lyren gir et dunk inn i mekanikk-modene, demperfilten gir et kort strøk, og når demperne løftes, får de frie strengene et lite dytt. |
+| Tone | Bass (hylle ved 120 Hz), lyshet (hylle ved 3 kHz) og lokk (lukket lokk demper diskanten). Stemmetone A4 og strekkstemming kan justeres. |
 
 Motoren bruker ingen dynamisk minneallokering. Den kompileres både som vanlig C++
 (for pluginen senere) og som frittstående WebAssembly uten libc.
+
+## Plugin (AU/VST3)
+
+`plugin/` er en JUCE-plugin (instrument, `aumu FyPn Artn`) med samme motor. Den har alle parametere, valgfri pedalstøy,
+sustain-pedal med valgbar polaritet, una corda, romtyper og tonekontroller. Bygg den på Mac med `plugin/START.command`, som
+bruker din lokale JUCE. Detaljer står i `plugin/README.md`. `tools/make_plugin_zip.sh` pakker kilden til
+`dist/FysiskPiano-<versjon>.zip`.
 
 ## Bygge
 

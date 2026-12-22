@@ -129,7 +129,7 @@ PhysString physString(double midi, double f, double B) {
 // a viscoelastic term growing with frequency squared (Chaigne & Askenfelt's
 // b3). Fitted to the decay of the 1-8 kHz bands of real grand piano notes,
 // where the upper partials keep ringing for seconds.
-#ifndef PIANO_FREESTANDING
+#if !defined(PIANO_FREESTANDING) && !defined(PIANO_NO_ENV)
 static double tune(const char* n, double d) { const char* v = getenv(n); return v ? atof(v) : d; }
 #else
 static double tune(const char*, double d) { return d; }
@@ -220,6 +220,36 @@ void designLowpass(Biquad& b, double f, double q, double fs) {
   b.z1 = b.z2 = 0;
 }
 
+// RBJ shelving filters (slope 1)
+void designShelf(Biquad& b, double f, double gainDb, bool high, double fs) {
+  double A = pm::pow(10.0, gainDb / 40.0);
+  double w = TWO_PI * f / fs, cw = pm::cos(w), sw = pm::sin(w);
+  double alpha = sw / 2.0 * pm::sqrt(2.0);
+  double sA = 2.0 * pm::sqrt(A) * alpha;
+  double b0, b1, b2, a0, a1, a2;
+  if (high) {
+    b0 = A * ((A + 1) + (A - 1) * cw + sA);
+    b1 = -2 * A * ((A - 1) + (A + 1) * cw);
+    b2 = A * ((A + 1) + (A - 1) * cw - sA);
+    a0 = (A + 1) - (A - 1) * cw + sA;
+    a1 = 2 * ((A - 1) - (A + 1) * cw);
+    a2 = (A + 1) - (A - 1) * cw - sA;
+  } else {
+    b0 = A * ((A + 1) - (A - 1) * cw + sA);
+    b1 = 2 * A * ((A - 1) - (A + 1) * cw);
+    b2 = A * ((A + 1) - (A - 1) * cw - sA);
+    a0 = (A + 1) + (A - 1) * cw + sA;
+    a1 = -2 * ((A - 1) + (A + 1) * cw);
+    a2 = (A + 1) + (A - 1) * cw - sA;
+  }
+  // keep the state: the shelves are re-designed while playing
+  b.b0 = (float)(b0 / a0);
+  b.b1 = (float)(b1 / a0);
+  b.b2 = (float)(b2 / a0);
+  b.a1 = (float)(a1 / a0);
+  b.a2 = (float)(a2 / a0);
+}
+
 inline float noise(unsigned& s) {
   s = s * 1664525u + 1013904223u;
   return (float)((int)(s >> 9) - (1 << 22)) * (1.0f / (1 << 22));
@@ -229,7 +259,7 @@ inline float noise(unsigned& s) {
 
 // ---------------------------------------------------------------------------
 
-void Piano::init(double sampleRate) {
+void Piano::init(double sampleRate, const float* p) {
   fs = sampleRate;
   params[P_VOLUME] = 1.0f;
   params[P_SOUNDBOARD] = 1.0f;
@@ -242,6 +272,16 @@ void Piano::init(double sampleRate) {
   params[P_ROOM] = 0.3f;
   params[P_HAMMERNOISE] = 1.0f;
   params[P_STRINGNL] = 1.0f;
+  params[P_PEDALNOISE] = 0.5f;
+  params[P_ROOMTYPE] = 1.0f;
+  params[P_ROOMDECAY] = 1.0f;
+  params[P_BRIGHT] = 0.0f;
+  params[P_BASS] = 0.0f;
+  params[P_LID] = 1.0f;
+  params[P_TUNING] = 440.0f;
+  params[P_STRETCH] = 1.0f;
+  if (p)
+    for (int i = 0; i < P_NUM; ++i) params[i] = p[i];
   pedalDown = false;
   softDown = false;
   for (int i = 0; i < MAX_BLOCK; ++i) globalPrev[i] = globalCur[i] = 0.f;
@@ -374,26 +414,28 @@ void Piano::init(double sampleRate) {
     diffIdx[i] = 0;
     for (int j = 0; j < 4096; ++j) diffBuf[i][j] = 0.f;
   }
-  const double roomMs[ROOM_N] = {23.1, 26.3, 29.9, 33.7, 37.1, 41.9, 45.3, 49.7,
-                                 53.9, 59.3, 63.1, 67.9, 73.1, 79.3, 83.9, 89.7};
   for (int i = 0; i < ROOM_N; ++i) {
-    int len = (int)(roomMs[i] * 0.001 * fs);
-    if (len >= ROOM_MAX - 64) len = ROOM_MAX - 65;
-    roomLen[i] = len;
     roomIdx[i] = 0;
     for (int j = 0; j < ROOM_MAX; ++j) roomBuf[i][j] = 0.f;
     roomLpS[i] = 0.f;
-    roomG[i] = (float)pm::exp(-LN1000 * len / (fs * 1.6));
     double lfo = TWO_PI * (0.05 + 0.017 * i) / fs;
     roomModCw[i] = (float)pm::cos(lfo);
     roomModSw[i] = (float)pm::sin(lfo);
     roomModC[i] = (float)pm::cos(1.7 * i);
     roomModS[i] = (float)pm::sin(1.7 * i);
   }
+  for (int j = 0; j < PRE_MAX; ++j) preBuf[j] = 0.f;
+  preIdx = 0;
   // very slow and shallow: just enough to keep single room modes from
   // ringing, far too little to be heard as pitch movement (< 0.2 cent)
   roomModDepth = (float)(0.00005 * fs);
-  roomLpA = (float)pm::exp(-TWO_PI * 5000.0 / fs);
+  designRoom();
+  for (int c = 0; c < 2; ++c) {
+    toneBass[c].z1 = toneBass[c].z2 = 0.f;
+    toneBright[c].z1 = toneBright[c].z2 = 0.f;
+    toneLid[c].z1 = toneLid[c].z2 = 0.f;
+  }
+  designTone();
   designHighpass(roomHp, 80.0, 0.7, fs);
 
   // Action noises: key bed thump, hammer/shank knock, felt click, damper
@@ -401,7 +443,12 @@ void Piano::init(double sampleRate) {
   designBandpass(knockMid, 420.0, 2.0, fs);
   designBandpass(knockClick, 1400.0, 0.8, fs);  // hammer felt leaving the jack
   designLowpass(releaseBp, 380.0, 0.7, fs);      // damper felt settling
-  pendingKnock = pendingKnockTreble = pendingRelease = 0.f;
+  pendingKnock = pendingKnockTreble = pendingRelease = pendingPedal = 0.f;
+  // sustain pedal: trapwork thump and the damper rail lifting or landing
+  pedalAmp = pedalNoiseEnv = 0.f;
+  pedalLen = (int)(0.012 * fs);
+  pedalPos = pedalLen;
+  designLowpass(pedalFelt, 520.0, 0.6, fs);
   knockAmp = knockTreble = 0.f;
   knockLen = (int)(0.003 * fs);   // key hitting the keybed cloth
   knockPos = knockLen;
@@ -569,8 +616,8 @@ void Piano::designKey(int k) {
   const double midi = key.midi;
   unsigned seed = 0x9E3779B9u ^ (unsigned)(key.midi * 7919);
 
-  double fet = 440.0 * pm::pow(2.0, (midi - 69.0) / 12.0);
-  double f1 = fet * pm::pow(2.0, interp(kStretch, midi, false) / 1200.0);
+  double fet = params[P_TUNING] * pm::pow(2.0, (midi - 69.0) / 12.0);
+  double f1 = fet * pm::pow(2.0, params[P_STRETCH] * interp(kStretch, midi, false) / 1200.0);
   // keep the highest strings below a safe fraction of Nyquist
   key.f1 = (float)f1;
   key.B = (float)interp(kB, midi, true);
@@ -1183,7 +1230,8 @@ void Piano::sustain(float v) {
   bool down = v >= 0.5f;
   if (down == pedalDown) return;
   pedalDown = down;
-  pendingRelease += down ? 0.5f : 0.9f;  // dampers lifting / landing
+  // trapwork thump and the damper rail lifting off / landing on the strings
+  pendingPedal += down ? 0.6f : 1.0f;
   for (int i = 0; i < NUM_KEYS; ++i) {
     Key& k = keys[i];
     updateDamper(k);
@@ -1199,10 +1247,61 @@ void Piano::allNotesOff() {
   for (int i = 0; i < NUM_KEYS; ++i) deactivate(keys[i]);
 }
 
+// Room types: the same 16-line network with scaled delays, decay time,
+// absorption (lowpass) and pre-delay.
+void Piano::designRoom() {
+  struct RoomType { double size, t60, lpHz, preMs; };
+  static const RoomType types[NUM_ROOM_TYPES] = {
+      {0.45, 0.7, 7000.0, 2.0},    // Studio: small, damped
+      {1.0, 1.6, 5000.0, 8.0},     // Room: medium room
+      {0.75, 1.2, 6500.0, 5.0},    // Chamber: small, live
+      {1.6, 2.4, 4500.0, 18.0},    // Hall: concert hall
+      {2.0, 4.5, 3500.0, 30.0},    // Church: large stone room
+      {0.38, 2.0, 9500.0, 0.0},    // Plate: dense, bright
+  };
+  int ti = (int)(params[P_ROOMTYPE] + 0.5f);
+  if (ti < 0) ti = 0;
+  if (ti >= NUM_ROOM_TYPES) ti = NUM_ROOM_TYPES - 1;
+  const RoomType& rt = types[ti];
+  double t60 = rt.t60 * params[P_ROOMDECAY];
+  if (t60 < 0.2) t60 = 0.2;
+  const double roomMs[ROOM_N] = {23.1, 26.3, 29.9, 33.7, 37.1, 41.9, 45.3, 49.7,
+                                 53.9, 59.3, 63.1, 67.9, 73.1, 79.3, 83.9, 89.7};
+  for (int i = 0; i < ROOM_N; ++i) {
+    int len = (int)(roomMs[i] * rt.size * 0.001 * fs);
+    if (len >= ROOM_MAX - 64) len = ROOM_MAX - 65;
+    if (len < 16) len = 16;
+    roomLen[i] = len;
+    roomG[i] = (float)pm::exp(-LN1000 * len / (fs * t60));
+  }
+  roomLpA = (float)pm::exp(-TWO_PI * rt.lpHz / fs);
+  preLen = (int)(rt.preMs * 0.001 * fs);
+  if (preLen >= PRE_MAX) preLen = PRE_MAX - 1;
+  if (preLen < 1) preLen = 1;
+  // the reverb energy grows with the decay time: keep the level comparable
+  roomLevel = (float)pm::sqrt(1.6 / t60);
+}
+
+void Piano::designTone() {
+  for (int c = 0; c < 2; ++c) {
+    designShelf(toneBass[c], 120.0, params[P_BASS], false, fs);
+    designShelf(toneBright[c], 3000.0, params[P_BRIGHT], true, fs);
+    // a closed lid shadows the treble and the upper mids
+    double lid = params[P_LID];
+    if (lid < 0.0) lid = 0.0;
+    if (lid > 1.0) lid = 1.0;
+    designShelf(toneLid[c], 1200.0, -11.0 * (1.0 - lid), true, fs);
+  }
+}
+
 void Piano::setParam(int id, float value) {
   if (id < 0 || id >= P_NUM) return;
+  if (params[id] == value) return;
   params[id] = value;
-  if (id == P_DECAY || id == P_DETUNE || id == P_WIDTH) {
+  if (id == P_ROOMTYPE || id == P_ROOMDECAY) designRoom();
+  if (id == P_BRIGHT || id == P_BASS || id == P_LID) designTone();
+  if (id == P_DECAY || id == P_DETUNE || id == P_WIDTH || id == P_TUNING ||
+      id == P_STRETCH) {
     // these change the string design: re-design every key (silences them)
     for (int k = 0; k < NUM_KEYS; ++k) designKey(k);
     allocateBuffers();
@@ -1476,6 +1575,24 @@ void Piano::process(float* outL, float* outR, int n) {
   }
   float rImp = pendingRelease * 0.6f * hn;
   pendingKnock = pendingKnockTreble = pendingRelease = 0.f;
+  const float pn = params[P_PEDALNOISE];
+  float pImp = 0.f;
+  if (pendingPedal > 0.f) {
+    // the trapwork rod and pedal lyre: a soft, slow wooden thump
+    pedalAmp = pendingPedal * 16.0f * pn;
+    pedalPos = 0;
+    // damper felts leaving / touching the strings: a short brush of felt
+    pImp = pendingPedal * 0.8f * pn;
+    // the lifting damper rail also nudges the free strings a little
+    if (pn > 0.f && pedalDown) {
+      for (int t = 0; t < MAX_BLOCK; ++t)
+        globalPrev[t] += 0.002f * pn * pendingPedal * noise(noiseSeed) *
+                         (1.f - (float)t / MAX_BLOCK);
+    }
+  }
+  pendingPedal = 0.f;
+  const float pedalDecay = (float)pm::exp(-1.0 / (0.035 * fs));
+  static const float pedW[4] = {0.8f, 0.35f, 0.1f, 0.0f};
   // how strongly each action part answers the key hitting the keybed and
   // the key returning to rest (the return mostly moves the key stick)
   static const float relW[4] = {0.15f, 0.6f, 0.25f, 0.05f};
@@ -1494,14 +1611,23 @@ void Piano::process(float* outL, float* outR, int n) {
       exR = relAmp * w;
       ++relPos;
     }
+    float exP = 0.f;
+    if (pedalPos < pedalLen) {
+      float w = 0.5f - 0.5f * (float)pm::cos(TWO_PI * (pedalPos + 0.5) / pedalLen);
+      exP = pedalAmp * w;
+      ++pedalPos;
+    }
+    pedalNoiseEnv = pedalNoiseEnv * pedalDecay + ((t == 0) ? pImp : 0.f);
     const float invLen = 1.0f / (float)knockLen;
     knockNoiseEnv = knockNoiseEnv * knockDecay + 0.15f * (exT + 0.3f * ex) * invLen;
     releaseNoiseEnv = releaseNoiseEnv * relDecay + ((t == 0) ? rImp : 0.f);
     // woody thump of the action, a faint felt click, and the damper felt
     float knock = knockClick.tick(noise(noiseSeed) * knockNoiseEnv);
-    for (int i = 0; i < 4; ++i) knock += actG[i] * act[i].tick(ex + relW[i] * exR);
+    for (int i = 0; i < 4; ++i)
+      knock += actG[i] * act[i].tick(ex + relW[i] * exR + pedW[i] * exP);
     float rel = releaseBp.tick(noise(noiseSeed) * releaseNoiseEnv);
-    float action = knock + rel;
+    float pfelt = pedalFelt.tick(noise(noiseSeed) * pedalNoiseEnv);
+    float action = knock + rel + pfelt;
 
     // --- soundboard ---
     float zin[ZONES];
@@ -1616,6 +1742,13 @@ void Piano::process(float* outL, float* outR, int n) {
 
     // --- room ---
     float rin = roomHp.tick(0.5f * (L + R));
+    {  // pre-delay
+      preBuf[preIdx] = rin;
+      int rp = preIdx - preLen;
+      if (rp < 0) rp += PRE_MAX;
+      rin = preBuf[rp];
+      if (++preIdx >= PRE_MAX) preIdx = 0;
+    }
     for (int i = 0; i < 4; ++i) {  // input diffusion
       float d = diffBuf[i][diffIdx[i]];
       float v = rin + 0.6f * d;
@@ -1661,14 +1794,17 @@ void Piano::process(float* outL, float* outR, int n) {
       rL += ((0x3C96u >> i) & 1u) ? ro[i] : -ro[i];
       rR += ((0x5AA5u >> i) & 1u) ? ro[i] : -ro[i];
     }
-    rL *= 0.5f;
-    rR *= 0.5f;
+    rL *= 0.5f * roomLevel;
+    rR *= 0.5f * roomLevel;
     L += roomMix * 0.5f * rL;
     R += roomMix * 0.5f * rR;
 
     // DC blockers
     float yl = L - dcxL + 0.9995f * dcyL; dcxL = L; dcyL = yl;
     float yr = R - dcxR + 0.9995f * dcyR; dcxR = R; dcyR = yr;
+    // tone: bass, brightness and lid
+    yl = toneLid[0].tick(toneBright[0].tick(toneBass[0].tick(yl)));
+    yr = toneLid[1].tick(toneBright[1].tick(toneBass[1].tick(yr)));
     // gentle safety saturation above about -3 dBFS
     float ol = yl * g, orr = yr * g;
     ol = ol / (1.f + 0.25f * ol * ol);

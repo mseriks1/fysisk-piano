@@ -231,6 +231,14 @@ const ctls=[
   {id:5,name:'Klangtid',min:.4,max:2.5,step:.05,val:1,redesign:true},
   {id:6,name:'Svevning mellom strenger',min:0,max:3,step:.05,val:1,redesign:true},
   {id:7,name:'Stereobredde',min:0,max:1,step:.01,val:.7,redesign:true},
+  {id:11,name:'Pedalstøy',min:0,max:2,step:.05,val:.5},
+  {id:12,name:'Romtype (Studio, Rom, Kammer, Sal, Kirke, Plate)',min:0,max:5,step:1,val:1},
+  {id:13,name:'Romklangtid',min:.5,max:2,step:.05,val:1},
+  {id:14,name:'Lyshet (dB)',min:-12,max:12,step:.5,val:0},
+  {id:15,name:'Bass (dB)',min:-12,max:12,step:.5,val:0},
+  {id:16,name:'Lokk (lukket–åpent)',min:0,max:1,step:.01,val:1},
+  {id:17,name:'Stemmetone A4 (Hz)',min:415,max:466,step:.5,val:440,redesign:true},
+  {id:18,name:'Strekkstemming',min:0,max:2,step:.05,val:1,redesign:true},
 ];
 const toSlider=c=>c.log?Math.log(c.val):c.val,fromSlider=(c,x)=>c.log?Math.exp(x):x;
 $('ctls').innerHTML=ctls.map(c=>`<label for="p${c.id}">${c.name}</label><input type="range" id="p${c.id}" min="${c.log?Math.log(c.min):c.min}" max="${c.log?Math.log(c.max):c.max}" step="${c.log?.01:c.step}" value="${toSlider(c)}"><output id="o${c.id}">${c.val.toFixed(2)}</output>`).join('');

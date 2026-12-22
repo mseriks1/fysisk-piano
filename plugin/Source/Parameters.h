@@ -1,0 +1,150 @@
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "piano.h"
+
+// Parameter ids are part of the saved state and of host automation: never rename, remove or reorder them.
+// New parameters are always appended last (with a higher ParameterID version).
+namespace ParamID
+{
+    inline constexpr const char* volume      = "volume";       // OUTPUT dB
+    inline constexpr const char* hardness    = "hardness";     // hammer felt hardness (x)
+    inline constexpr const char* velcurve    = "velcurve";     // velocity curve exponent
+    inline constexpr const char* actionNoise = "actionnoise";  // key, hammer and damper noise (x)
+    inline constexpr const char* pedalNoise  = "pedalnoise";   // sustain pedal mechanism noise (x)
+    inline constexpr const char* decay       = "decay";        // sustain length (x)        - rebuilds the strings
+    inline constexpr const char* detune      = "detune";       // unison detune (x)         - rebuilds the strings
+    inline constexpr const char* stringNl    = "stringnl";     // string character / phantom partials (x)
+    inline constexpr const char* tuning      = "tuning";       // A4 in Hz                  - rebuilds the strings
+    inline constexpr const char* stretch     = "stretch";      // stretch tuning (x)        - rebuilds the strings
+    inline constexpr const char* soundboard  = "soundboard";   // soundboard and case amount
+    inline constexpr const char* sympathetic = "sympathetic";  // sympathetic resonance (x)
+    inline constexpr const char* lid         = "lid";          // lid opening 0..1
+    inline constexpr const char* width       = "width";        // stereo width 0..1         - rebuilds the strings
+    inline constexpr const char* bass        = "bass";         // low shelf dB
+    inline constexpr const char* bright      = "bright";       // high shelf dB
+    inline constexpr const char* roomType    = "roomtype";     // Studio / Room / Chamber / Hall / Church / Plate
+    inline constexpr const char* room        = "room";         // room amount 0..1
+    inline constexpr const char* roomDecay   = "roomdecay";    // room decay (x)
+    inline constexpr const char* sustainMode = "sustainmode";  // CC64: Normal / Inverted / Off
+    inline constexpr const char* sustainHold = "sustainhold";  // sustain latched on
+    inline constexpr const char* softHold    = "softhold";     // una corda latched on
+}
+
+inline juce::StringArray roomTypeNames()    { return { "Studio", "Room", "Chamber", "Hall", "Church", "Plate" }; }
+inline juce::StringArray sustainModeNames() { return { "Normal", "Inverted", "Off" }; }
+
+// parameters that change the string design: the strings are rebuilt in the background (held notes fade out)
+inline bool isDesignParam (const juce::String& id)
+{
+    return id == ParamID::decay || id == ParamID::detune || id == ParamID::tuning || id == ParamID::stretch || id == ParamID::width;
+}
+
+// plugin parameter -> engine parameter (index into piano::Param), for every continuous engine parameter
+struct EngineMap { const char* id; int engine; };
+inline const std::vector<EngineMap>& engineMap()
+{
+    static const std::vector<EngineMap> m {
+        { ParamID::volume, piano::P_VOLUME },          { ParamID::hardness, piano::P_HARDNESS },
+        { ParamID::velcurve, piano::P_VELCURVE },      { ParamID::actionNoise, piano::P_HAMMERNOISE },
+        { ParamID::pedalNoise, piano::P_PEDALNOISE },  { ParamID::decay, piano::P_DECAY },
+        { ParamID::detune, piano::P_DETUNE },          { ParamID::stringNl, piano::P_STRINGNL },
+        { ParamID::tuning, piano::P_TUNING },          { ParamID::stretch, piano::P_STRETCH },
+        { ParamID::soundboard, piano::P_SOUNDBOARD },  { ParamID::sympathetic, piano::P_SYMPATHETIC },
+        { ParamID::lid, piano::P_LID },                { ParamID::width, piano::P_WIDTH },
+        { ParamID::bass, piano::P_BASS },              { ParamID::bright, piano::P_BRIGHT },
+        { ParamID::roomType, piano::P_ROOMTYPE },      { ParamID::room, piano::P_ROOM },
+        { ParamID::roomDecay, piano::P_ROOMDECAY },
+    };
+    return m;
+}
+
+// plugin value (as the host sees it) -> engine value
+inline float toEngine (int engine, float v)
+{
+    if (engine == piano::P_VOLUME) return juce::Decibels::decibelsToGain (v, -60.f);
+    return v;
+}
+
+inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
+{
+    using namespace juce;
+    AudioProcessorValueTreeState::ParameterLayout l;
+    auto num = [] (const String& t) { return t.retainCharacters ("-0123456789.").getFloatValue(); };
+    auto pct = [] (float v, int) { return String (roundToInt (v * 100.f)) + " %"; };
+    auto pctIn = [] (const String& t) { return t.retainCharacters ("-0123456789.").getFloatValue() / 100.f; };
+    auto times = [] (float v, int) { return String (v, 2) + "x"; };
+    auto dbSigned = [] (float v, int) { return (v > 0.04f ? "+" : "") + String (v, 1) + " dB"; };
+    auto hz = [] (float v, int) { return String (v, 1) + " Hz"; };
+    auto addF = [&] (const char* id, const char* name, NormalisableRange<float> r, float def,
+                     std::function<String (float, int)> toS, std::function<float (const String&)> fromS)
+    {
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, r, def,
+                                                      AudioParameterFloatAttributes().withStringFromValueFunction (toS).withValueFromStringFunction (fromS)));
+    };
+    auto skewed = [] (float lo, float hi, float step, float centre)
+    {
+        NormalisableRange<float> r (lo, hi, step);
+        r.setSkewForCentre (centre);
+        return r;
+    };
+
+    addF (ParamID::volume, "Volume", NormalisableRange<float> (-30.f, 12.f, 0.1f), 0.f, dbSigned, num);
+    addF (ParamID::hardness, "Hammer Hardness", skewed (0.25f, 4.f, 0.01f, 1.f), 1.f, times, num);
+    addF (ParamID::velcurve, "Velocity Curve", NormalisableRange<float> (0.6f, 3.f, 0.01f), 1.6f,
+          [] (float v, int) { return String (v, 2); }, num);
+    addF (ParamID::actionNoise, "Action Noise", NormalisableRange<float> (0.f, 3.f, 0.01f), 1.f, times, num);
+    addF (ParamID::pedalNoise, "Pedal Noise", NormalisableRange<float> (0.f, 2.f, 0.01f), 0.5f,
+          [] (float v, int) { return v < 0.005f ? String ("off") : String (v, 2) + "x"; }, num);
+    addF (ParamID::decay, "Sustain Length", skewed (0.4f, 2.5f, 0.01f, 1.f), 1.f, times, num);
+    addF (ParamID::detune, "Unison Detune", NormalisableRange<float> (0.f, 3.f, 0.01f), 1.f, times, num);
+    addF (ParamID::stringNl, "String Character", NormalisableRange<float> (0.f, 3.f, 0.01f), 1.f, times, num);
+    addF (ParamID::tuning, "Tuning A4", NormalisableRange<float> (415.f, 466.f, 0.1f), 440.f, hz, num);
+    addF (ParamID::stretch, "Stretch Tuning", NormalisableRange<float> (0.f, 2.f, 0.01f), 1.f, times, num);
+    addF (ParamID::soundboard, "Soundboard", NormalisableRange<float> (0.f, 1.f, 0.01f), 1.f, pct, pctIn);
+    addF (ParamID::sympathetic, "Sympathetic Resonance", NormalisableRange<float> (0.f, 3.f, 0.01f), 1.f, times, num);
+    addF (ParamID::lid, "Lid", NormalisableRange<float> (0.f, 1.f, 0.01f), 1.f,
+          [] (float v, int) { return v < 0.005f ? String ("closed") : v > 0.995f ? String ("open") : String (roundToInt (v * 100.f)) + " %"; }, pctIn);
+    addF (ParamID::width, "Stereo Width", NormalisableRange<float> (0.f, 1.f, 0.01f), 0.7f, pct, pctIn);
+    addF (ParamID::bass, "Bass", NormalisableRange<float> (-12.f, 12.f, 0.1f), 0.f, dbSigned, num);
+    addF (ParamID::bright, "Brightness", NormalisableRange<float> (-12.f, 12.f, 0.1f), 0.f, dbSigned, num);
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::roomType, 1 }, "Room Type", roomTypeNames(), 1));
+    addF (ParamID::room, "Room Amount", NormalisableRange<float> (0.f, 1.f, 0.01f), 0.3f, pct, pctIn);
+    addF (ParamID::roomDecay, "Room Decay", skewed (0.5f, 2.f, 0.01f, 1.f), 1.f, times, num);
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sustainMode, 1 }, "Sustain Pedal Polarity", sustainModeNames(), 0));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sustainHold, 1 }, "Sustain Hold", false));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { ParamID::softHold, 1 }, "Una Corda Hold", false));
+    return l;
+}
+
+// quick starting points: they only move the knobs, every value stays adjustable
+struct Style { const char* name; const char* tip; std::vector<std::pair<const char*, float>> values; };
+inline const std::vector<Style>& styles()
+{
+    static const std::vector<Style> s {
+        { "CONCERT", "The default concert grand: lid open, medium room.",
+          { { ParamID::hardness, 1.f }, { ParamID::stringNl, 1.f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 1.f },
+            { ParamID::lid, 1.f }, { ParamID::bass, 0.f }, { ParamID::bright, 0.f }, { ParamID::roomType, 1.f },
+            { ParamID::room, 0.3f }, { ParamID::roomDecay, 1.f } } },
+        { "STUDIO", "Close and dry, a little brighter: for a mix.",
+          { { ParamID::hardness, 1.15f }, { ParamID::stringNl, 1.f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 1.f },
+            { ParamID::lid, 1.f }, { ParamID::bass, 0.f }, { ParamID::bright, 2.f }, { ParamID::roomType, 0.f },
+            { ParamID::room, 0.2f }, { ParamID::roomDecay, 1.f } } },
+        { "POP", "Hard hammers and extra brilliance that cut through a band.",
+          { { ParamID::hardness, 1.7f }, { ParamID::stringNl, 1.3f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 0.8f },
+            { ParamID::lid, 1.f }, { ParamID::bass, 1.5f }, { ParamID::bright, 4.f }, { ParamID::roomType, 0.f },
+            { ParamID::room, 0.15f }, { ParamID::roomDecay, 1.f } } },
+        { "WARM", "Soft hammers, lid half closed, a warm chamber.",
+          { { ParamID::hardness, 0.6f }, { ParamID::stringNl, 0.8f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 1.2f },
+            { ParamID::lid, 0.4f }, { ParamID::bass, 1.f }, { ParamID::bright, -2.f }, { ParamID::roomType, 2.f },
+            { ParamID::room, 0.3f }, { ParamID::roomDecay, 1.f } } },
+        { "HALL", "A concert hall seat a few rows back.",
+          { { ParamID::hardness, 1.f }, { ParamID::stringNl, 1.f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 1.f },
+            { ParamID::lid, 1.f }, { ParamID::bass, 0.f }, { ParamID::bright, -1.f }, { ParamID::roomType, 3.f },
+            { ParamID::room, 0.45f }, { ParamID::roomDecay, 1.f } } },
+        { "CHURCH", "A long stone room.",
+          { { ParamID::hardness, 0.9f }, { ParamID::stringNl, 1.f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 1.f },
+            { ParamID::lid, 1.f }, { ParamID::bass, 0.f }, { ParamID::bright, -1.f }, { ParamID::roomType, 4.f },
+            { ParamID::room, 0.5f }, { ParamID::roomDecay, 1.f } } },
+    };
+    return s;
+}

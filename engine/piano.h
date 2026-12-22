@@ -39,7 +39,9 @@ constexpr int BRIDGE_MODES = 16;   // soundboard modes seen by each key's bridge
 constexpr int LONG_MODES = 3;      // longitudinal string modes
 constexpr int DUPLEX = 2;          // duplex (aliquot) string segments
 constexpr int ROOM_N = 16;
-constexpr int ROOM_MAX = 16384;
+constexpr int ROOM_MAX = 32768;
+constexpr int PRE_MAX = 16384;   // room pre-delay
+constexpr int NUM_ROOM_TYPES = 6;
 constexpr int BHF_N = 16;      // dense high-frequency soundboard network
 constexpr int BHF_MAX = 1024;
 
@@ -166,12 +168,21 @@ enum Param {
   P_ROOM = 8,           // room reverb amount (0..1)
   P_HAMMERNOISE = 9,    // hammer / key / damper noise (0..2)
   P_STRINGNL = 10,      // string nonlinearity, phantom partials (0..3)
-  P_NUM = 11
+  P_PEDALNOISE = 11,    // sustain pedal mechanism noise (0..2), 0 = off
+  P_ROOMTYPE = 12,      // room type 0..5 (Studio, Room, Chamber, Hall, Church, Plate)
+  P_ROOMDECAY = 13,     // room decay time multiplier (0.5..2)
+  P_BRIGHT = 14,        // brightness, high shelf at 3 kHz (dB, -12..12)
+  P_BASS = 15,          // bass, low shelf at 120 Hz (dB, -12..12)
+  P_LID = 16,           // lid opening (0 = closed .. 1 = fully open)
+  P_TUNING = 17,        // concert pitch A4 in Hz (415..466)
+  P_STRETCH = 18,       // stretch tuning multiplier (0..2)
+  P_NUM = 19
 };
 
 class Piano {
  public:
-  void init(double sampleRate);
+  // p (optional): P_NUM parameter values to start from instead of the defaults
+  void init(double sampleRate, const float* p = nullptr);
   void noteOn(int midi, int velocity);
   void noteOff(int midi);
   void sustain(float v);   // 0..1 (>=0.5 = down for now)
@@ -192,6 +203,8 @@ class Piano {
   void designString(Key& key, String& s, double f1, double Tint,
                     const LossTarget& lt, float*& poolPtr);
   void allocateBuffers();
+  void designRoom();
+  void designTone();
   void activate(Key& k);
   void deactivate(Key& k);
   void updateDamper(Key& k);
@@ -226,7 +239,10 @@ class Piano {
   Biquad act[4];
   float actG[4];
   // action noises
-  float pendingKnock, pendingKnockTreble, pendingRelease;
+  float pendingKnock, pendingKnockTreble, pendingRelease, pendingPedal;
+  float pedalAmp, pedalNoiseEnv;
+  int pedalPos, pedalLen;
+  Biquad pedalFelt;
   float knockAmp, knockTreble;
   int knockPos, knockLen;
   int relPos, relLen;
@@ -250,7 +266,10 @@ class Piano {
   int roomLen[ROOM_N], roomIdx[ROOM_N];
   float roomLpS[ROOM_N], roomLpA, roomG[ROOM_N];
   float roomModC[ROOM_N], roomModS[ROOM_N], roomModCw[ROOM_N], roomModSw[ROOM_N];
-  float roomModDepth;
+  float roomModDepth, roomLevel;
+  float preBuf[PRE_MAX];
+  int preIdx, preLen;
+  Biquad toneBass[2], toneBright[2], toneLid[2];
   float diffBuf[4][4096];
   int diffLen[4], diffIdx[4];
   Biquad roomHp;
