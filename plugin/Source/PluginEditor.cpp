@@ -141,8 +141,18 @@ PianoEditor::PianoEditor (PianoProcessor& p)
              fpc::wood);
     addKnob (ParamID::lid, "LID", "Lid opening. Closed = softer, darker treble.", fpc::wood);
     addKnob (ParamID::width, "WIDTH", "Stereo width of the keyboard (bass left, treble right). Rebuilds the strings.", fpc::wood);
-    addKnob (ParamID::bass, "BASS", "Low shelf at 120 Hz.", fpc::room);
-    addKnob (ParamID::bright, "BRIGHTNESS", "High shelf at 3 kHz.", fpc::room);
+    addKnob (ParamID::micDist, "MIC", "Microphone distance. Close = direct, clear and present (the strings and hammers up close). "
+             "Far = more lid and floor reflections and case sound, softer air band.", fpc::wood);
+    addKnob (ParamID::bass, "BASS", "Low shelf gain.", fpc::room);
+    addKnob (ParamID::bassFreq, "FREQ", "Low shelf frequency.", fpc::room);
+    addKnob (ParamID::lmGain, "LOW MID", "Low-mid bell gain (body, warmth or boxiness).", fpc::room);
+    addKnob (ParamID::lmFreq, "FREQ", "Low-mid bell frequency.", fpc::room);
+    addKnob (ParamID::lmQ, "Q", "Low-mid bell width (higher = narrower).", fpc::room);
+    addKnob (ParamID::hmGain, "HIGH MID", "High-mid bell gain (presence, attack, clarity).", fpc::room);
+    addKnob (ParamID::hmFreq, "FREQ", "High-mid bell frequency.", fpc::room);
+    addKnob (ParamID::hmQ, "Q", "High-mid bell width (higher = narrower).", fpc::room);
+    addKnob (ParamID::bright, "TREBLE", "High shelf gain (brightness, air).", fpc::room);
+    addKnob (ParamID::brightFreq, "FREQ", "High shelf frequency.", fpc::room);
     addKnob (ParamID::room, "AMOUNT", "How much room reverb.", fpc::room);
     addKnob (ParamID::roomDecay, "DECAY", "Room reverb time, relative to the chosen room type.", fpc::room);
     addKnob (ParamID::volume, "VOLUME", "Output level.", fpc::text);
@@ -150,10 +160,10 @@ PianoEditor::PianoEditor (PianoProcessor& p)
     sections = {
         { "HAMMER & ACTION", fpc::accent, {}, 0, 4 },
         { "STRINGS", fpc::steel, {}, 4, 9 },
-        { "BODY", fpc::wood, {}, 9, 13 },
-        { "TONE", fpc::room, {}, 13, 15 },
-        { "ROOM", fpc::room, {}, 15, 17 },
-        { "OUTPUT", fpc::line, {}, 17, 18 },
+        { "BODY & MIC", fpc::wood, {}, 9, 14 },
+        { "EQ", fpc::room, {}, 14, 24 },
+        { "ROOM", fpc::room, {}, 24, 26 },
+        { "OUTPUT", fpc::line, {}, 26, 27 },
     };
     for (auto& s : sections)
     {
@@ -284,11 +294,11 @@ void PianoEditor::paint (juce::Graphics& g)
         g.setFont (juce::FontOptions (11.f * s, juce::Font::bold));
         g.drawText (name, juce::Rectangle<float> (x + 16.f, y - 3.f, 120.f, 16.f) * s, juce::Justification::centredLeft);
     };
-    led ((float) pedalBox.getX() + 14.f, (float) pedalBox.getBottom() - 26.f, sustainLed, fpc::accent, "SUSTAIN");
-    led ((float) pedalBox.getX() + 120.f, (float) pedalBox.getBottom() - 26.f, softLed, fpc::steel, "UNA CORDA");
+    led ((float) pedalBox.getX() + 640.f, (float) pedalBox.getY() + 31.f, sustainLed, fpc::accent, "SUSTAIN");
+    led ((float) pedalBox.getX() + 760.f, (float) pedalBox.getY() + 31.f, softLed, fpc::steel, "UNA CORDA");
 
     // output meter (top right)
-    const juce::Rectangle<float> r (800.f, 24.f, 140.f, 6.f);
+    const juce::Rectangle<float> r (840.f, 24.f, 140.f, 6.f);
     g.setColour (fpc::panel);
     g.fillRoundedRectangle (r * s, 3.f * s);
     const float v = juce::jlimit (0.f, 1.f, (meterDb + 60.f) / 60.f);
@@ -296,7 +306,7 @@ void PianoEditor::paint (juce::Graphics& g)
     g.fillRoundedRectangle (r.withWidth (r.getWidth() * v) * s, 3.f * s);
     g.setColour (fpc::dim);
     g.setFont (juce::FontOptions (10.f * s, juce::Font::bold));
-    g.drawText ("OUT", juce::Rectangle<float> (764.f, 18.f, 32.f, 18.f) * s, juce::Justification::centredRight);
+    g.drawText ("OUT", juce::Rectangle<float> (804.f, 18.f, 32.f, 18.f) * s, juce::Justification::centredRight);
 }
 
 void PianoEditor::resized()
@@ -307,25 +317,26 @@ void PianoEditor::resized()
     canvas.setBounds (0, 0, baseW, baseH);
 
     title.setBounds (12, 6, 300, 44);
-    brand.setBounds (380, 13, 200, 10);
-    subtitle.setBounds (250, 28, 460, 16);
+    brand.setBounds (400, 13, 200, 10);
+    subtitle.setBounds (270, 28, 460, 16);
 
-    topBox = { 16, 56, 928, 46 };
+    topBox = { 16, 56, 968, 46 };
     for (int i = 0; i < styleButtons.size(); ++i) styleButtons[i]->setBounds (26 + i * 92, 64, 88, 30);
-    statusLabel.setBounds (586, 60, 350, 38);
+    statusLabel.setBounds (586, 60, 390, 38);
 
-    const int kw = 62, kh = 108;
+    const int kh = 108;
     sections[0].box = { 16, 110, 272, 158 };
-    sections[1].box = { 300, 110, 360, 158 };
-    sections[2].box = { 672, 110, 272, 158 };
-    sections[3].box = { 16, 276, 148, 158 };
-    sections[4].box = { 176, 276, 254, 158 };
-    sections[5].box = { 442, 276, 100, 158 };
-    pedalBox = { 554, 276, 390, 158 };
+    sections[1].box = { 298, 110, 334, 158 };
+    sections[2].box = { 642, 110, 342, 158 };
+    sections[3].box = { 16, 276, 584, 158 };
+    sections[4].box = { 610, 276, 254, 158 };
+    sections[5].box = { 874, 276, 110, 158 };
+    pedalBox = { 16, 442, 968, 58 };
 
     for (size_t si = 0; si < sections.size(); ++si)
     {
         const auto& sec = sections[si];
+        const int kw = si == 3 ? 56 : 62;
         sectionTitles[(int) si]->setBounds (sec.box.getX() + 10, sec.box.getY() + 4, sec.box.getWidth() - 20, 18);
         auto area = sec.box;
         if (si == 4)   // room: type selector on the left
@@ -338,18 +349,18 @@ void PianoEditor::resized()
         {
             auto& k = *knobs[(size_t) i];
             const int x = x0 + (i - sec.from) * kw;
-            k.label.setBounds (x - 10, ky + 6, kw + 20, 14);
+            k.label.setBounds (x - 8, ky + 6, kw + 16, 14);
             k.slider.setBounds (x, ky + 20, kw, kh);
         }
     }
 
-    polarityLabel.setBounds (pedalBox.getX() + 10, pedalBox.getY() + 4, 300, 18);
-    for (int i = 0; i < 3; ++i) polarityB[i].setBounds (pedalBox.getX() + 12 + i * 122, pedalBox.getY() + 30, 116, 30);
-    holdB.setBounds (pedalBox.getX() + 12, pedalBox.getY() + 76, 180, 30);
-    softB.setBounds (pedalBox.getX() + 198, pedalBox.getY() + 76, 180, 30);
+    polarityLabel.setBounds (pedalBox.getX() + 10, pedalBox.getY() + 4, 260, 18);
+    for (int i = 0; i < 3; ++i) polarityB[i].setBounds (pedalBox.getX() + 12 + i * 92, pedalBox.getY() + 22, 88, 28);
+    holdB.setBounds (pedalBox.getX() + 300, pedalBox.getY() + 22, 150, 28);
+    softB.setBounds (pedalBox.getX() + 458, pedalBox.getY() + 22, 150, 28);
 
-    keyboard.setBounds (16, 444, 928, 160);
-    keyboard.setKeyWidth (928.f / 52.f);
+    keyboard.setBounds (16, 508, 968, 160);
+    keyboard.setKeyWidth (968.f / 52.f);
     keyboard.setBlackNoteLengthProportion (0.62f);
 }
 
@@ -364,5 +375,5 @@ void PianoEditor::timerCallback()
     msg << "\nUna corda: CC67.  Hover over any control for help.";
     if (statusLabel.getText() != msg) statusLabel.setText (msg, juce::dontSendNotification);
     if (sus != sustainLed || soft != softLed) { sustainLed = sus; softLed = soft; repaint(); }
-    else repaint (juce::Rectangle<int> (760, 14, 190, 26) * ((float) getWidth() / baseW));
+    else repaint (juce::Rectangle<int> (800, 14, 190, 26) * ((float) getWidth() / baseW));
 }

@@ -36,7 +36,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int baseW = 960, baseH = 640;
+    static constexpr int baseW = 1000, baseH = 684;
 
 private:
     void timerCallback() override;

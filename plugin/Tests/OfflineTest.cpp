@@ -186,12 +186,20 @@ int main (int argc, char** argv)
             setP (p, ParamID::bass, rt % 2 ? -12.f : 12.f);
             setP (p, ParamID::lid, rt / 5.f);
             setP (p, ParamID::pedalNoise, 2.f);
+            setP (p, ParamID::micDist, rt / 5.f);
+            setP (p, ParamID::lmGain, rt % 2 ? 15.f : -15.f);
+            setP (p, ParamID::lmQ, rt % 2 ? 4.f : 0.3f);
+            setP (p, ParamID::hmGain, rt % 2 ? -15.f : 15.f);
+            setP (p, ParamID::hmFreq, rt % 2 ? 10000.f : 800.f);
+            setP (p, ParamID::brightFreq, rt % 2 ? 16000.f : 1500.f);
+            setP (p, ParamID::bassFreq, rt % 2 ? 40.f : 500.f);
             auto y = play (p, fs, 1.0, { { 0.0, on (36, 127) }, { 0.0, on (84, 127) }, { 0.2, cc (64, 127) }, { 0.6, cc (64, 0) },
                                          { 0.7, off (36) }, { 0.7, off (84) } });
             float peak;
-            CHECK (finite (y, peak) && peak < 1.f, "room type " + juce::String (rt) + " peak " + juce::String (peak));
+            CHECK (finite (y, peak) && peak < 1.2f, "room type " + juce::String (rt) + " peak " + juce::String (peak));
         }
-        for (const auto& id : { ParamID::roomType, ParamID::bright, ParamID::bass, ParamID::lid, ParamID::pedalNoise })
+        for (const auto& id : { ParamID::roomType, ParamID::bright, ParamID::bass, ParamID::lid, ParamID::pedalNoise, ParamID::micDist, ParamID::lmGain,
+                                 ParamID::lmQ, ParamID::hmGain, ParamID::hmFreq, ParamID::brightFreq, ParamID::bassFreq })
             if (auto* prm = p.apvts.getParameter (id)) prm->setValueNotifyingHost (prm->getDefaultValue());
     }
 

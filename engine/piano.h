@@ -176,7 +176,16 @@ enum Param {
   P_LID = 16,           // lid opening (0 = closed .. 1 = fully open)
   P_TUNING = 17,        // concert pitch A4 in Hz (415..466)
   P_STRETCH = 18,       // stretch tuning multiplier (0..2)
-  P_NUM = 19
+  P_MICDIST = 19,       // microphone distance (0 = close, 1 = far)
+  P_BASSFREQ = 20,      // bass shelf frequency (Hz, 40..500)
+  P_LMGAIN = 21,        // low-mid peak gain (dB, -15..15)
+  P_LMFREQ = 22,        // low-mid peak frequency (Hz, 100..1500)
+  P_LMQ = 23,           // low-mid peak Q (0.3..4)
+  P_HMGAIN = 24,        // high-mid peak gain (dB, -15..15)
+  P_HMFREQ = 25,        // high-mid peak frequency (Hz, 800..10000)
+  P_HMQ = 26,           // high-mid peak Q (0.3..4)
+  P_BRIGHTFREQ = 27,    // brightness shelf frequency (Hz, 1500..16000)
+  P_NUM = 28
 };
 
 class Piano {
@@ -269,7 +278,9 @@ class Piano {
   float roomModDepth, roomLevel;
   float preBuf[PRE_MAX];
   int preIdx, preLen;
-  Biquad toneBass[2], toneBright[2], toneLid[2];
+  Biquad toneBass[2], toneBright[2], toneLid[2], toneLM[2], toneHM[2];
+  Biquad voiceBody[2], voiceAir[2], micAir[2];
+  float micDirect, micEr, micCase;
   float diffBuf[4][4096];
   int diffLen[4], diffIdx[4];
   Biquad roomHp;

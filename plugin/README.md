@@ -1,4 +1,4 @@
-# FYSISK PIANO 0.1.0 (ARTINOD)
+# FYSISK PIANO 0.2.0 (ARTINOD)
 
 Fysisk modellert flygel som instrument-plugin. Ingen samples: hver streng, hammer, demper, resonansbunnen, kassen og rommet
 regnes ut mens du spiller. AU og VST3 for Mac (Logic Pro er hovedvert), og Standalone for rask prøving.
@@ -8,7 +8,7 @@ regnes ut mens du spiller. AU og VST3 for Mac (Logic Pro er hovedvert), og Stand
 | | |
 |---|---|
 | Produktnavn | FYSISK PIANO (arbeidsnavn) |
-| Versjon | 0.1.0 |
+| Versjon | 0.2.0 |
 | AU | `aumu FyPn Artn` (instrument: MIDI inn, stereo ut) |
 | Bundle | `no.artinod.fysiskpiano` |
 | Produsent | ARTINOD (`Artn`) |
@@ -65,12 +65,15 @@ Første gang tar det omtrent et halvt sekund før lyden er klar. Da designes 230
 | RESONANCE | Sympatetisk resonans: frie strenger som klinger med, mest med sustain-pedalen nede. Standard 1.00x |
 | LID | Hvor åpent lokket er. Lukket gir svakere og mørkere diskant. Standard: åpent |
 | WIDTH | Stereobredde: bass til venstre, diskant til høyre. Standard 70 % |
-| **TONE** | |
-| BASS | Lav hylle ved 120 Hz, ±12 dB |
-| BRIGHTNESS | Høy hylle ved 3 kHz, ±12 dB |
+| MIC | Mikrofonavstand. Nær gir direkte, klar og nær lyd. Fjern gir mer refleksjoner fra lokk og gulv, mer kasse og mykere diskant. Standard 30 % |
+| **EQ** | |
+| BASS / FREQ | Bass-hylle, ±15 dB, 40–500 Hz (standard 120 Hz) |
+| LOW MID / FREQ / Q | Parametrisk klokke for kropp og varme, ±15 dB, 100–1500 Hz, Q 0.3–4 |
+| HIGH MID / FREQ / Q | Parametrisk klokke for presens og klarhet, ±15 dB, 0,8–10 kHz, Q 0.3–4 |
+| TREBLE / FREQ | Diskant-hylle, ±15 dB, 1,5–16 kHz (standard 3 kHz) |
 | **ROOM** | |
 | Romtype | Studio (lite, dempet), Room, Chamber (lite og levende), Hall (konsertsal), Church (lang steinklang) og Plate (tett og lys) |
-| AMOUNT | Hvor mye romklang. Standard 30 % |
+| AMOUNT | Hvor mye romklang. Standard 20 % |
 | DECAY | Klangtid i forhold til romtypen, 0.5x–2x |
 | **OUTPUT** | |
 | VOLUME | Utgangsnivå, −30 til +12 dB |
@@ -78,6 +81,13 @@ Første gang tar det omtrent et halvt sekund før lyden er klar. Da designes 230
 | NORMAL / INVERTED / OFF | Polaritet for sustain-pedalen (CC64). INVERTED er for pedaler som virker baklengs, altså gir sustain når de er sluppet. OFF ignorerer pedalen. Før pedalen har sendt noe, regnes den som ikke tråkket i begge retninger |
 | SUSTAIN HOLD | Holder sustain nede uten pedal. Kommer i tillegg til den ekte pedalen |
 | UNA CORDA | Venstrepedalen holdes nede. Den styres også av CC67 |
+
+## Endret i 0.2.0
+
+- Strengenes øvre overtoner lever lenger, særlig i bassen. Målt mot opptak av et ekte konsertflygel døde de 20–30 dB for fort,
+  og det var det som ga den dunkle lyden.
+- Mer kropp rundt 500 Hz, og nærmere mikrofon og mindre romklang som standard. Pianoet høres ikke lenger «langt borte» ut.
+- Nye kontroller: MIC (mikrofonavstand) og full EQ med fire bånd.
 
 Klaviaturet nederst kan spilles med musen, og det er nyttig i Standalone. Lampene SUSTAIN og UNA CORDA viser pedalene.
 

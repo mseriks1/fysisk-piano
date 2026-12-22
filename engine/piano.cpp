@@ -134,10 +134,10 @@ static double tune(const char* n, double d) { const char* v = getenv(n); return 
 #else
 static double tune(const char*, double d) { return d; }
 #endif
-#define STR_QW tune("QW", 1e4)
-#define STR_QP tune("QP", 2e4)
-#define STR_B3W tune("B3W", 1e-9)
-#define STR_B3P tune("B3P", 7e-10)
+#define STR_QW tune("QW", 8e4)
+#define STR_QP tune("QP", 6e4)
+#define STR_B3W tune("B3W", 1e-10)
+#define STR_B3P tune("B3P", 2e-10)
 double sigmaString(const PhysString& p, double f, double, double) {
   const double PI = 3.14159265358979;
   double R = 2.0 * PI * ETA_AIR + PI * p.D * pm::sqrt(PI * ETA_AIR * RHO_AIR * f);
@@ -250,6 +250,19 @@ void designShelf(Biquad& b, double f, double gainDb, bool high, double fs) {
   b.a2 = (float)(a2 / a0);
 }
 
+// RBJ peaking filter
+void designPeak(Biquad& b, double f, double gainDb, double q, double fs) {
+  double A = pm::pow(10.0, gainDb / 40.0);
+  double w = TWO_PI * f / fs, cw = pm::cos(w), sw = pm::sin(w);
+  double alpha = sw / (2.0 * q);
+  double a0 = 1 + alpha / A;
+  b.b0 = (float)((1 + alpha * A) / a0);
+  b.b1 = (float)(-2 * cw / a0);
+  b.b2 = (float)((1 - alpha * A) / a0);
+  b.a1 = (float)(-2 * cw / a0);
+  b.a2 = (float)((1 - alpha / A) / a0);
+}
+
 inline float noise(unsigned& s) {
   s = s * 1664525u + 1013904223u;
   return (float)((int)(s >> 9) - (1 << 22)) * (1.0f / (1 << 22));
@@ -269,7 +282,7 @@ void Piano::init(double sampleRate, const float* p) {
   params[P_DECAY] = 1.0f;
   params[P_DETUNE] = 1.0f;
   params[P_WIDTH] = 0.7f;
-  params[P_ROOM] = 0.3f;
+  params[P_ROOM] = 0.2f;
   params[P_HAMMERNOISE] = 1.0f;
   params[P_STRINGNL] = 1.0f;
   params[P_PEDALNOISE] = 0.5f;
@@ -280,6 +293,15 @@ void Piano::init(double sampleRate, const float* p) {
   params[P_LID] = 1.0f;
   params[P_TUNING] = 440.0f;
   params[P_STRETCH] = 1.0f;
+  params[P_MICDIST] = 0.3f;
+  params[P_BASSFREQ] = 120.0f;
+  params[P_LMGAIN] = 0.0f;
+  params[P_LMFREQ] = 400.0f;
+  params[P_LMQ] = 0.8f;
+  params[P_HMGAIN] = 0.0f;
+  params[P_HMFREQ] = 2500.0f;
+  params[P_HMQ] = 0.8f;
+  params[P_BRIGHTFREQ] = 3000.0f;
   if (p)
     for (int i = 0; i < P_NUM; ++i) params[i] = p[i];
   pedalDown = false;
@@ -297,9 +319,9 @@ void Piano::init(double sampleRate, const float* p) {
   // Radiation: a soundboard radiates low frequencies poorly (dipole-like
   // below ~150 Hz), which is why the bass fundamentals of a real piano are
   // weaker than their upper partials.
-  designHighpass(hpL, 150.0, 0.6, fs);
-  designHighpass(hpR, 150.0, 0.6, fs);
-  designHighpass(hpSB, 150.0, 0.6, fs);
+  designHighpass(hpL, tune("HPF", 150.0), 0.6, fs);
+  designHighpass(hpR, tune("HPF", 150.0), 0.6, fs);
+  designHighpass(hpSB, tune("HPF", 150.0), 0.6, fs);
   for (int z = 0; z < ZONES; ++z) {
     designHighpass(hpZone[z], tune("HPZ", 90.0), 0.6, fs);
     for (int t = 0; t < MAX_BLOCK; ++t) zoneF[z][t] = 0.f;
@@ -434,6 +456,9 @@ void Piano::init(double sampleRate, const float* p) {
     toneBass[c].z1 = toneBass[c].z2 = 0.f;
     toneBright[c].z1 = toneBright[c].z2 = 0.f;
     toneLid[c].z1 = toneLid[c].z2 = 0.f;
+    toneLM[c].z1 = toneLM[c].z2 = toneHM[c].z1 = toneHM[c].z2 = 0.f;
+    voiceBody[c].z1 = voiceBody[c].z2 = voiceAir[c].z1 = voiceAir[c].z2 = 0.f;
+    micAir[c].z1 = micAir[c].z2 = 0.f;
   }
   designTone();
   designHighpass(roomHp, 80.0, 0.7, fs);
@@ -459,7 +484,7 @@ void Piano::init(double sampleRate, const float* p) {
   noiseSeed = 12345u;
 
   dcxL = dcyL = dcxR = dcyR = 0.f;
-  outGain = 0.005f;
+  outGain = 0.0042f;
   symCoef = 1.0f / 40000.0f;
 }
 
@@ -652,7 +677,7 @@ void Piano::designKey(int k) {
     if (fk > 5000.0 || fk > 0.45 * fs) break;
     lt.f[lt.n] = fk;
     lt.t60[lt.n] = LN1000 / sigmaString(ps, fk, f0s, key.B) * decayScale;
-    lt.w[lt.n] = 1.0 / kk;
+    lt.w[lt.n] = pm::pow((double)kk, -tune("LW", 1.0));
     ++lt.n;
   }
 
@@ -785,7 +810,7 @@ void Piano::designKey(int k) {
   key.mShank = 0.35 * key.hm;
   key.hp = interp(kHExp, midi, false) - 0.3;        // soft outer felt
   key.hp2 = key.hp + 1.5;                           // hard underfelt
-  double Tc = interp(kHContact, midi, true) * 0.001 * 0.85;
+  double Tc = interp(kHContact, midi, true) * 0.001 * tune("TC", 0.85);
   double v = 2.0;
   double I = contactIntegral(key.hp);
   double xm = Tc * v / (2.0 * I);
@@ -1283,9 +1308,25 @@ void Piano::designRoom() {
 }
 
 void Piano::designTone() {
+  auto clampF = [this](double f) { return f > 0.45 * fs ? 0.45 * fs : f; };
+  // microphone distance: close = more of the strings' own direct sound and
+  // of the air band, fewer lid/floor reflections and less case diffusion
+  double md = params[P_MICDIST];
+  if (md < 0.0) md = 0.0;
+  if (md > 1.0) md = 1.0;
+  micDirect = (float)(tune("DGC", 0.35) + (directGain - tune("DGC", 0.35)) * md);
+  micEr = (float)(0.25 + 1.0 * md);
+  micCase = (float)(0.4 + 1.0 * md);
   for (int c = 0; c < 2; ++c) {
-    designShelf(toneBass[c], 120.0, params[P_BASS], false, fs);
-    designShelf(toneBright[c], 3000.0, params[P_BRIGHT], true, fs);
+    designShelf(toneBass[c], params[P_BASSFREQ], params[P_BASS], false, fs);
+    designPeak(toneLM[c], params[P_LMFREQ], params[P_LMGAIN], params[P_LMQ], fs);
+    designPeak(toneHM[c], clampF(params[P_HMFREQ]), params[P_HMGAIN], params[P_HMQ], fs);
+    designShelf(toneBright[c], clampF(params[P_BRIGHTFREQ]), params[P_BRIGHT], true, fs);
+    // fixed voicing, measured against close recordings of a concert grand:
+    // the model lacked body around 500 Hz and the air band above 7 kHz
+    designPeak(voiceBody[c], 520.0, tune("VBG", 4.0), 0.8, fs);
+    designShelf(voiceAir[c], clampF(7000.0), tune("VAG", 6.0), true, fs);
+    designShelf(micAir[c], clampF(5000.0), 4.0 * (0.4 - md), true, fs);
     // a closed lid shadows the treble and the upper mids
     double lid = params[P_LID];
     if (lid < 0.0) lid = 0.0;
@@ -1299,7 +1340,7 @@ void Piano::setParam(int id, float value) {
   if (params[id] == value) return;
   params[id] = value;
   if (id == P_ROOMTYPE || id == P_ROOMDECAY) designRoom();
-  if (id == P_BRIGHT || id == P_BASS || id == P_LID) designTone();
+  if (id == P_BRIGHT || id == P_BASS || id == P_LID || id >= P_MICDIST) designTone();
   if (id == P_DECAY || id == P_DETUNE || id == P_WIDTH || id == P_TUNING ||
       id == P_STRETCH) {
     // these change the string design: re-design every key (silences them)
@@ -1717,12 +1758,12 @@ void Piano::process(float* outL, float* outR, int n) {
     // themselves radiate very little directly
     float dL = hpL.tick(sumL[t] + 0.5f * action);
     float dR = hpR.tick(sumR[t] + 0.5f * action);
-    const float dW = 1.f - sb * (1.f - directGain);
+    const float dW = 1.f - sb * (1.f - micDirect);
     // the action and keybed are heard directly from the case
     static const float actMix = (float)tune("AM", 0.5);
     static const float caseMix = (float)tune("CM", 0.35);
-    float L = dL * dW + sb * (mL + bL + caseMix * cL) + actMix * action;
-    float R = dR * dW + sb * (mR + bR + caseMix * cR) + actMix * action;
+    float L = dL * dW + sb * (mL + bL + micCase * caseMix * cL) + actMix * action;
+    float R = dR * dW + sb * (mR + bR + micCase * caseMix * cR) + actMix * action;
     {
       // each reflection reaches the opposite microphone, seeing the board
       // from the other side
@@ -1736,8 +1777,8 @@ void Piano::process(float* outL, float* outR, int n) {
         eR += erGR[j] * erBufL[b];
       }
       if (++erIdx >= ER_MAX) erIdx = 0;
-      L += erMix * eL;
-      R += erMix * eR;
+      L += micEr * erMix * eL;
+      R += micEr * erMix * eR;
     }
 
     // --- room ---
@@ -1803,8 +1844,10 @@ void Piano::process(float* outL, float* outR, int n) {
     float yl = L - dcxL + 0.9995f * dcyL; dcxL = L; dcyL = yl;
     float yr = R - dcxR + 0.9995f * dcyR; dcxR = R; dcyR = yr;
     // tone: bass, brightness and lid
-    yl = toneLid[0].tick(toneBright[0].tick(toneBass[0].tick(yl)));
-    yr = toneLid[1].tick(toneBright[1].tick(toneBass[1].tick(yr)));
+    yl = micAir[0].tick(voiceAir[0].tick(voiceBody[0].tick(yl)));
+    yr = micAir[1].tick(voiceAir[1].tick(voiceBody[1].tick(yr)));
+    yl = toneLid[0].tick(toneBright[0].tick(toneHM[0].tick(toneLM[0].tick(toneBass[0].tick(yl)))));
+    yr = toneLid[1].tick(toneBright[1].tick(toneHM[1].tick(toneLM[1].tick(toneBass[1].tick(yr)))));
     // gentle safety saturation above about -3 dBFS
     float ol = yl * g, orr = yr * g;
     ol = ol / (1.f + 0.25f * ol * ol);
