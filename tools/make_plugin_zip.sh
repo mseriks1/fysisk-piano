@@ -7,7 +7,7 @@ TMP=$(mktemp -d)
 mkdir -p "$TMP/FysiskPiano/Core/engine" dist
 cp -R plugin/CMakeLists.txt plugin/START.command plugin/README.md plugin/FYSISK-PIANO-handoff.md \
       plugin/Source plugin/Tests plugin/tools "$TMP/FysiskPiano/"
-cp engine/piano.cpp engine/piano.h engine/pmath.h "$TMP/FysiskPiano/Core/engine/"
+cp engine/piano.cpp engine/piano.h engine/pmath.h engine/upright_spec.inc "$TMP/FysiskPiano/Core/engine/"
 find "$TMP" -name '__pycache__' -prune -exec rm -rf {} +
 chmod +x "$TMP/FysiskPiano/START.command"
 rm -f "dist/FysiskPiano-$VERSION.zip"

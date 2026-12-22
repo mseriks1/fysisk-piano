@@ -8,7 +8,7 @@ namespace fpc
 inline const juce::Colour bg      { 0xff14161a };
 inline const juce::Colour panel   { 0xff1d2026 };
 inline const juce::Colour line    { 0xff343a44 };
-inline const juce::Colour accent  { 0xffe8b04a };   // hammer, main colour (warm brass)
+inline const juce::Colour accent  { FYSISK_UPRIGHT ? 0xffe07f5a : 0xffe8b04a };   // hammer, main colour (warm brass)
 inline const juce::Colour wood    { 0xffc98a5a };   // body
 inline const juce::Colour steel   { 0xff8fb8d8 };   // strings
 inline const juce::Colour room    { 0xff4fd1c5 };   // room, tone
@@ -77,7 +77,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> roomTypeAttach;
     juce::ToggleButton polarityB[3] { juce::ToggleButton ("NORMAL"), juce::ToggleButton ("INVERTED"), juce::ToggleButton ("OFF") };
     std::unique_ptr<juce::ParameterAttachment> polarityAttach;
-    juce::ToggleButton holdB { "SUSTAIN HOLD" }, softB { "UNA CORDA" };
+    juce::ToggleButton holdB { "SUSTAIN HOLD" }, softB { isUpright ? "SOFT PEDAL" : "UNA CORDA" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> holdAttach, softAttach;
     juce::Label polarityLabel;
     EqCurve eqCurve { proc };

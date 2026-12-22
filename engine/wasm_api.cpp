@@ -27,7 +27,13 @@ static piano::Piano gPiano;
 static float gOutL[piano::MAX_BLOCK];
 static float gOutR[piano::MAX_BLOCK];
 
-EXPORT(piano_init) void piano_init(double sr) { gPiano.init(sr); }
+#ifdef PIANO_WEB_UPRIGHT
+static const piano::Model kModel = piano::UPRIGHT;
+#else
+static const piano::Model kModel = piano::GRAND;
+#endif
+
+EXPORT(piano_init) void piano_init(double sr) { gPiano.init(sr, nullptr, kModel); }
 EXPORT(piano_note_on) void piano_note_on(int midi, int vel) { gPiano.noteOn(midi, vel); }
 EXPORT(piano_note_off) void piano_note_off(int midi) { gPiano.noteOff(midi); }
 EXPORT(piano_sustain) void piano_sustain(float v) { gPiano.sustain(v); }

@@ -156,6 +156,30 @@ int main (int argc, char** argv)
         CHECK (db < da - 0.5, "una corda is softer");
     }
 
+#if FYSISK_UPRIGHT
+    // the practice felt is quieter and much darker; the wall distance keeps everything finite
+    {
+        auto run = [&] { return play (p, fs, 1.5, { { 0.0, on (60, 90) }, { 0.9, off (60) } }); };
+        auto bright = [&] (const std::vector<float>& x) { std::vector<float> d (x.size()); for (size_t i = 1; i < x.size(); ++i) d[i] = x[i] - x[i - 1];
+                                                          return rmsDb (d, fs, 0.05, 0.5) - rmsDb (x, fs, 0.05, 0.5); };
+        auto a = run();
+        setP (p, ParamID::felt, 0.7f);
+        auto b = run();
+        std::printf ("felt: %.1f dB vs %.1f dB, brightness %.1f vs %.1f\n", rmsDb (b[0], fs, 0.05, 0.5), rmsDb (a[0], fs, 0.05, 0.5), bright (b[0]), bright (a[0]));
+        CHECK (rmsDb (b[0], fs, 0.05, 0.5) < rmsDb (a[0], fs, 0.05, 0.5) - 1.0, "felt is softer");
+        CHECK (bright (b[0]) < bright (a[0]) - 3.0, "felt is darker");
+        setP (p, ParamID::felt, 0.f);
+        for (float w : { 0.f, 1.f })
+        {
+            setP (p, ParamID::wall, w);
+            auto y = run();
+            float peak;
+            CHECK (finite (y, peak) && peak > 0.02f && peak < 1.f, "wall distance " + juce::String (w));
+        }
+        setP (p, ParamID::wall, 0.3f);
+    }
+#endif
+
     // tuning: rebuilt in the background; the audio thread keeps running meanwhile
     {
         setP (p, ParamID::tuning, 432.f);
@@ -210,7 +234,9 @@ int main (int argc, char** argv)
 
     // EQ: a +12 dB high-mid bell is heard, EQ OFF removes it, and turning a knob while playing glides without clicks
     {
-        auto run = [&] { return play (p, fs, 1.0, { { 0.0, on (72, 90) }, { 0.9, off (72) } }); };
+        // each run starts from silence: notes still ringing from the last one would change the level
+        auto run = [&] { play (p, fs, 3.0, { { 0.0, cc (120, 0) } });
+                         return play (p, fs, 1.0, { { 0.0, on (72, 90) }, { 0.9, off (72) } }); };
         auto flat = run();
         setP (p, ParamID::hmGain, 12.f);
         setP (p, ParamID::hmFreq, 1000.f);
@@ -250,7 +276,7 @@ int main (int argc, char** argv)
 
     // presets and state
     {
-        p.applyStyle (3);
+        p.applyStyle (3);   // WARM (grand) / LIVING ROOM (upright)
         juce::MemoryBlock mb;
         p.getStateInformation (mb);
         PianoProcessor q;

@@ -151,6 +151,7 @@ struct Key {
   float zoneW;
   // string nonlinearity (tension modulation -> phantom partials)
   float nlGain, nlHpX, nlHpY;
+  float apronS, apronG;    // bass bridge cantilever (upright)
   float hFrac;   // share of the hammer blow in the horizontal plane
   // this key's own bridge force last block (excluded from its sympathetic input)
   float prevFb[MAX_BLOCK];
@@ -191,8 +192,15 @@ enum Param {
   P_EQON = 30,          // EQ on (1) / off (0)
   P_BASSBELL = 31,      // bass band: 0 = shelf, 1 = bell
   P_TREBLEBELL = 32,    // treble band: 0 = shelf, 1 = bell
-  P_NUM = 33
+  // upright only (the grand ignores these)
+  P_FELT = 33,          // practice pedal: felt strip between hammers and strings (0..1)
+  P_WALL = 34,          // distance to the wall behind the piano (0 = close .. 1 = about 1.2 m)
+  P_NUM = 35
 };
+
+// The instrument that is modelled. Everything that differs between them (scale,
+// hammers, soundboard, case, action) is data: see Spec in upright_spec.inc.
+enum Model { GRAND = 0, UPRIGHT = 1 };
 
 // 4-band EQ (bass, low mid, high mid, treble). Shared by the engine and the
 // plugin's curve display, so the picture is exactly what is heard.
@@ -207,7 +215,7 @@ float biquadDb(const Biquad& b, double f, double fs);
 class Piano {
  public:
   // p (optional): P_NUM parameter values to start from instead of the defaults
-  void init(double sampleRate, const float* p = nullptr);
+  void init(double sampleRate, const float* p = nullptr, Model m = GRAND);
   void noteOn(int midi, int velocity);
   void noteOff(int midi);
   void sustain(float v);   // 0..1 (>=0.5 = down for now)
@@ -236,6 +244,7 @@ class Piano {
   void updateDamper(Key& k);
   void processKey(Key& k, int n, float* bridgeOut);
 
+  Model model;
   double fs;
   float params[P_NUM];
   Key keys[NUM_KEYS];
@@ -287,6 +296,10 @@ class Piano {
   // early reflections (lid, floor, nearby walls)
   static constexpr int ER_MAX = 4096;
   float erBufL[ER_MAX], erBufR[ER_MAX];
+  float wallHpL, wallHpR, wallLpL, wallLpR, wallG, wallLpC, wallHpC;
+  int wallTapL, wallTapR;
+  float apronC;
+  float actMixG, caseMixG, knockToBhfG;
   int erIdx, erTapL[4], erTapR[4];
   float erGL[4], erGR[4], erMix;
   int roomLen[ROOM_N], roomIdx[ROOM_N];

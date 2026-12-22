@@ -8,6 +8,7 @@
 //                   <time_s> soft <0..1>
 //                   <time_s> end
 //                   <time_s> param <id> <value>
+//   render --upright ...         the upright instead of the grand
 //   render --info [samplerate]   prints per-key design info and a CPU benchmark
 #include <chrono>
 #include <cstdio>
@@ -45,9 +46,12 @@ static void writeWav(const char* path, const std::vector<float>& L,
 }
 
 int main(int argc, char** argv) {
+  // --upright (first argument): the upright instead of the grand
+  piano::Model model = piano::GRAND;
+  if (argc >= 2 && !strcmp(argv[1], "--upright")) { model = piano::UPRIGHT; --argc; ++argv; }
   if (argc >= 2 && !strcmp(argv[1], "--info")) {
     double sr = argc >= 3 ? atof(argv[2]) : 48000.0;
-    P.init(sr);
+    P.init(sr, nullptr, model);
     int totalAp = 0, totalStr = 0;
     printf("midi n   f1(Hz)     B        Zb     loop   M  nb   a       err(c)\n");
     for (int i = 0; i < piano::NUM_KEYS; ++i) {
@@ -73,7 +77,7 @@ int main(int argc, char** argv) {
   }
   if (argc < 3) { fprintf(stderr, "usage: render score.txt out.wav [sr]\n"); return 1; }
   int sr = argc >= 4 ? atoi(argv[3]) : 48000;
-  P.init(sr);
+  P.init(sr, nullptr, model);
   std::vector<Ev> ev;
   FILE* f = fopen(argv[1], "r");
   if (!f) { perror(argv[1]); return 1; }

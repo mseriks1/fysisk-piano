@@ -173,11 +173,12 @@ PianoEditor::PianoEditor (PianoProcessor& p)
     addAndMakeVisible (canvas);
 
     title.setText ("FYSISK PIANO", juce::dontSendNotification);
-    title.setFont (juce::FontOptions (32.f, juce::Font::bold).withKerningFactor (0.1f));
+    title.setFont (juce::FontOptions (isUpright ? 26.f : 32.f, juce::Font::bold).withKerningFactor (0.1f));
     title.setColour (juce::Label::textColourId, fpc::accent);
     canvas.addAndMakeVisible (title);
     canvas.addAndMakeVisible (brand);
-    subtitle.setText ("physically modelled grand piano: every string, hammer and the soundboard are computed live",
+    subtitle.setText (isUpright ? "physically modelled upright piano: every string, hammer and the soundboard are computed live"
+                                : "physically modelled grand piano: every string, hammer and the soundboard are computed live",
                       juce::dontSendNotification);
     subtitle.setJustificationType (juce::Justification::centred);
     subtitle.setFont (juce::FontOptions (11.f));
@@ -200,6 +201,10 @@ PianoEditor::PianoEditor (PianoProcessor& p)
     addKnob (ParamID::actionNoise, "ACTION", "Mechanical noise of the keys, hammers and dampers (key bed thump, release).", fpc::accent);
     addKnob (ParamID::pedalNoise, "PEDAL NOISE", "Noise of the sustain pedal mechanism and the dampers lifting and landing. "
              "0 = off.", fpc::accent);
+#if FYSISK_UPRIGHT
+    addKnob (ParamID::felt, "FELT", "The practice pedal: a strip of felt between the hammers and the strings. "
+             "Low = a little softer, high = very muted and intimate. 0 = off.", fpc::accent);
+#endif
     addKnob (ParamID::decay, "SUSTAIN", "How long the strings ring. Changing it rebuilds the strings in the background "
              "(sounding notes fade out).", fpc::steel);
     addKnob (ParamID::detune, "UNISON", "Detuning between the 2-3 strings of each note: the slow beating and the long aftersound. "
@@ -211,10 +216,14 @@ PianoEditor::PianoEditor (PianoProcessor& p)
     addKnob (ParamID::soundboard, "BOARD", "How much of the sound comes from the soundboard and case (vs. the strings alone).", fpc::wood);
     addKnob (ParamID::sympathetic, "RESONANCE", "Sympathetic resonance: undamped strings ringing along (most with the sustain pedal down).",
              fpc::wood);
-    addKnob (ParamID::lid, "LID", "Lid opening. Closed = softer, darker treble.", fpc::wood);
+    addKnob (ParamID::lid, "LID", isUpright ? "Top lid and front panel. Closed = softer, darker treble." : "Lid opening. Closed = softer, darker treble.", fpc::wood);
     addKnob (ParamID::width, "WIDTH", "Stereo width of the keyboard (bass left, treble right). Rebuilds the strings.", fpc::wood);
     addKnob (ParamID::micDist, "MIC", "Microphone distance. Close = direct, clear and present (the strings and hammers up close). "
              "Far = more lid and floor reflections and case sound, softer air band.", fpc::wood);
+#if FYSISK_UPRIGHT
+    addKnob (ParamID::wall, "WALL", "Distance to the wall behind the piano (5-120 cm). The back of the soundboard radiates towards the wall, "
+             "and the reflection colours the sound.", fpc::wood);
+#endif
     addKnob (ParamID::bass, "LOW", "Low band gain (shelf, or bell with LOW BELL).", fpc::room);
     addKnob (ParamID::bassFreq, "FREQ", "Low band frequency.", fpc::room);
     addKnob (ParamID::bassQ, "Q", "Low band Q. As a shelf: 0.71 = plain shelf, higher = a dip above the shelf and a sharper knee. "
@@ -233,13 +242,14 @@ PianoEditor::PianoEditor (PianoProcessor& p)
     addKnob (ParamID::roomDecay, "DECAY", "Room reverb time, relative to the chosen room type.", fpc::room);
     addKnob (ParamID::volume, "VOLUME", "Output level.", fpc::text);
 
+    const int u = isUpright ? 1 : 0;   // the upright has one more hammer knob (FELT) and one more body knob (WALL)
     sections = {
-        { "HAMMER & ACTION", fpc::accent, {}, 0, 4 },
-        { "STRINGS", fpc::steel, {}, 4, 9 },
-        { "BODY & MIC", fpc::wood, {}, 9, 14 },
-        { "EQ", fpc::room, {}, 14, 26 },
-        { "ROOM", fpc::room, {}, 26, 28 },
-        { "OUTPUT", fpc::line, {}, 28, 29 },
+        { "HAMMER & ACTION", fpc::accent, {}, 0, 4 + u },
+        { "STRINGS", fpc::steel, {}, 4 + u, 9 + u },
+        { "BODY & MIC", fpc::wood, {}, 9 + u, 14 + 2 * u },
+        { "EQ", fpc::room, {}, 14 + 2 * u, 26 + 2 * u },
+        { "ROOM", fpc::room, {}, 26 + 2 * u, 28 + 2 * u },
+        { "OUTPUT", fpc::line, {}, 28 + 2 * u, 29 + 2 * u },
     };
     for (auto& s : sections)
     {
@@ -295,7 +305,8 @@ PianoEditor::PianoEditor (PianoProcessor& p)
     holdAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, ParamID::sustainHold, holdB);
     canvas.addAndMakeVisible (holdB);
     softB.setColour (juce::ToggleButton::tickColourId, fpc::steel);
-    softB.setTooltip ("Una corda (soft pedal): the hammers shift and hit fewer strings with less used felt. Also CC67.");
+    softB.setTooltip (isUpright ? "Soft pedal: the hammers rest closer to the strings and hit them more slowly. Also CC67."
+                                 : "Una corda (soft pedal): the hammers shift and hit fewer strings with less used felt. Also CC67.");
     softAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, ParamID::softHold, softB);
     canvas.addAndMakeVisible (softB);
 
@@ -383,7 +394,7 @@ void PianoEditor::paint (juce::Graphics& g)
         g.drawText (name, juce::Rectangle<float> (x + 16.f, y - 3.f, 120.f, 16.f) * s, juce::Justification::centredLeft);
     };
     led ((float) pedalBox.getX() + 640.f, (float) pedalBox.getY() + 31.f, sustainLed, fpc::accent, "SUSTAIN");
-    led ((float) pedalBox.getX() + 760.f, (float) pedalBox.getY() + 31.f, softLed, fpc::steel, "UNA CORDA");
+    led ((float) pedalBox.getX() + 760.f, (float) pedalBox.getY() + 31.f, softLed, fpc::steel, isUpright ? "SOFT PEDAL" : "UNA CORDA");
 
     // output meter (top right)
     const juce::Rectangle<float> r (840.f, 24.f, 140.f, 6.f);
@@ -416,6 +427,12 @@ void PianoEditor::resized()
     sections[0].box = { 16, 110, 272, 158 };
     sections[1].box = { 298, 110, 334, 158 };
     sections[2].box = { 642, 110, 342, 158 };
+    if (isUpright)
+    {
+        sections[0].box = { 16, 110, 302, 158 };
+        sections[1].box = { 326, 110, 302, 158 };
+        sections[2].box = { 636, 110, 348, 158 };
+    }
     sections[3].box = { 16, 276, 648, 232 };
     sections[4].box = { 674, 276, 220, 232 };
     sections[5].box = { 904, 276, 80, 232 };
@@ -428,7 +445,7 @@ void PianoEditor::resized()
     for (size_t si = 0; si < sections.size(); ++si)
     {
         const auto& sec = sections[si];
-        const int kw = si == 3 ? 52 : (si == 4 ? 54 : 62);
+        const int kw = si == 3 ? 52 : (si == 4 ? 54 : (isUpright ? 57 : 62));
         sectionTitles[(int) si]->setBounds (sec.box.getX() + 10, sec.box.getY() + 4, sec.box.getWidth() - 20, 18);
         auto area = sec.box;
         if (si == 4)   // room: type selector on the left
@@ -466,7 +483,7 @@ void PianoEditor::timerCallback()
     juce::String msg;
     msg << "Active keys (incl. resonating strings): " << proc.activeStrings();
     if (proc.isRebuilding()) msg << "   |   Rebuilding strings ...";
-    msg << "\nUna corda: CC67.  Hover over any control for help.";
+    msg << (isUpright ? "\nSoft pedal" : "\nUna corda") << ": CC67.  Hover over any control for help.";
     if (statusLabel.getText() != msg) statusLabel.setText (msg, juce::dontSendNotification);
     if (sus != sustainLed || soft != softLed) { sustainLed = sus; softLed = soft; repaint(); }
     else repaint (juce::Rectangle<int> (800, 14, 190, 26) * ((float) getWidth() / baseW));

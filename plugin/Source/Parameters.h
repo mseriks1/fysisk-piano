@@ -2,6 +2,13 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "piano.h"
 
+// The same source builds two plugins: the grand (default) and the upright (FYSISK_UPRIGHT=1).
+#ifndef FYSISK_UPRIGHT
+ #define FYSISK_UPRIGHT 0
+#endif
+inline constexpr bool isUpright = FYSISK_UPRIGHT != 0;
+inline constexpr piano::Model pianoModel = isUpright ? piano::UPRIGHT : piano::GRAND;
+
 // Parameter ids are part of the saved state and of host automation: never rename, remove or reorder them.
 // New parameters are always appended last (with a higher ParameterID version).
 namespace ParamID
@@ -44,6 +51,10 @@ namespace ParamID
     inline constexpr const char* eqOn        = "eqon";         // EQ on/off
     inline constexpr const char* bassBell    = "bassbell";     // bass band: shelf / bell
     inline constexpr const char* trebleBell  = "treblebell";   // treble band: shelf / bell
+#if FYSISK_UPRIGHT
+    inline constexpr const char* felt        = "felt";         // practice pedal felt between hammers and strings 0..1
+    inline constexpr const char* wall        = "wall";         // distance to the wall behind the piano 0..1
+#endif
 }
 
 inline juce::StringArray roomTypeNames()    { return { "Studio", "Room", "Chamber", "Hall", "Church", "Plate" }; }
@@ -78,6 +89,9 @@ inline const std::vector<EngineMap>& engineMap()
         { ParamID::bassQ, piano::P_BASSQ },            { ParamID::brightQ, piano::P_BRIGHTQ },
         { ParamID::eqOn, piano::P_EQON },              { ParamID::bassBell, piano::P_BASSBELL },
         { ParamID::trebleBell, piano::P_TREBLEBELL },
+#if FYSISK_UPRIGHT
+        { ParamID::felt, piano::P_FELT },              { ParamID::wall, piano::P_WALL },
+#endif
     };
     return m;
 }
@@ -128,15 +142,15 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     addF (ParamID::sympathetic, "Sympathetic Resonance", NormalisableRange<float> (0.f, 3.f, 0.01f), 1.f, times, num);
     addF (ParamID::lid, "Lid", NormalisableRange<float> (0.f, 1.f, 0.01f), 1.f,
           [] (float v, int) { return v < 0.005f ? String ("closed") : v > 0.995f ? String ("open") : String (roundToInt (v * 100.f)) + " %"; }, pctIn);
-    addF (ParamID::width, "Stereo Width", NormalisableRange<float> (0.f, 1.f, 0.01f), 0.7f, pct, pctIn);
+    addF (ParamID::width, "Stereo Width", NormalisableRange<float> (0.f, 1.f, 0.01f), isUpright ? 0.5f : 0.7f, pct, pctIn);
     addF (ParamID::bass, "Bass", NormalisableRange<float> (-15.f, 15.f, 0.1f), 0.f, dbSigned, num);
     addF (ParamID::bright, "Brightness", NormalisableRange<float> (-15.f, 15.f, 0.1f), 0.f, dbSigned, num);
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::roomType, 1 }, "Room Type", roomTypeNames(), 1));
-    addF (ParamID::room, "Room Amount", NormalisableRange<float> (0.f, 1.f, 0.01f), 0.3f, pct, pctIn);
+    addF (ParamID::room, "Room Amount", NormalisableRange<float> (0.f, 1.f, 0.01f), isUpright ? 0.2f : 0.3f, pct, pctIn);
     addF (ParamID::roomDecay, "Room Decay", skewed (0.5f, 2.f, 0.01f, 1.f), 1.f, times, num);
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sustainMode, 1 }, "Sustain Pedal Polarity", sustainModeNames(), 0));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sustainHold, 1 }, "Sustain Hold", false));
-    l.add (std::make_unique<AudioParameterBool> (ParameterID { ParamID::softHold, 1 }, "Una Corda Hold", false));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { ParamID::softHold, 1 }, isUpright ? "Soft Pedal Hold" : "Una Corda Hold", false));
 
     // 0.2.0 (version 2 ids)
     auto addF2 = [&] (const char* id, const char* name, NormalisableRange<float> r, float def,
@@ -149,7 +163,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     auto freqIn = [] (const String& t) { const float v = t.retainCharacters ("0123456789.").getFloatValue();
                                          return t.containsIgnoreCase ("k") ? v * 1000.f : v; };
     auto q = [] (float v, int) { return "Q " + String (v, 2); };
-    addF2 (ParamID::micDist, "Mic Distance", NormalisableRange<float> (0.f, 1.f, 0.01f), 0.6f,
+    addF2 (ParamID::micDist, "Mic Distance", NormalisableRange<float> (0.f, 1.f, 0.01f), isUpright ? 0.5f : 0.6f,
            [] (float v, int) { return v < 0.005f ? String ("close") : v > 0.995f ? String ("far") : String (roundToInt (v * 100.f)) + " %"; }, pctIn);
     addF2 (ParamID::bassFreq, "Bass Frequency", skewed (20.f, 1000.f, 1.f, 120.f), 120.f, freq, freqIn);
     addF2 (ParamID::lmGain, "Low Mid Gain", NormalisableRange<float> (-15.f, 15.f, 0.1f), 0.f, dbSigned, num);
@@ -172,6 +186,14 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     l.add (std::make_unique<AudioParameterBool> (ParameterID { ParamID::eqOn, 3 }, "EQ On", true));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { ParamID::bassBell, 3 }, "Bass Bell", false));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { ParamID::trebleBell, 3 }, "Treble Bell", false));
+#if FYSISK_UPRIGHT
+    addF3 (ParamID::felt, "Practice Felt", NormalisableRange<float> (0.f, 1.f, 0.01f), 0.f,
+           [] (float v, int) { return v < 0.005f ? String ("off") : String (roundToInt (v * 100.f)) + " %"; }, pctIn);
+    addF3 (ParamID::wall, "Wall Distance", NormalisableRange<float> (0.f, 1.f, 0.01f), 0.3f,
+           [] (float v, int) { return String (roundToInt (5.f + 115.f * v * v)) + " cm"; },
+           [] (const String& t) { const float cm = t.retainCharacters ("0123456789.").getFloatValue();
+                                  return std::sqrt (jlimit (0.f, 1.f, (cm - 5.f) / 115.f)); });
+#endif
     return l;
 }
 
@@ -179,6 +201,32 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
 struct Style { const char* name; const char* tip; std::vector<std::pair<const char*, float>> values; };
 inline const std::vector<Style>& styles()
 {
+#if FYSISK_UPRIGHT
+    using V = std::vector<std::pair<const char*, float>>;
+    auto v = [] (float hard, float chr, float act, float res, float lid, float felt, float wall, float bass, float bright,
+                 float type, float room, float mic, float uni) -> V
+    {
+        return { { ParamID::hardness, hard }, { ParamID::stringNl, chr }, { ParamID::actionNoise, act }, { ParamID::soundboard, 1.f },
+                 { ParamID::sympathetic, res }, { ParamID::lid, lid }, { ParamID::felt, felt }, { ParamID::wall, wall },
+                 { ParamID::bass, bass }, { ParamID::bright, bright }, { ParamID::roomType, type }, { ParamID::room, room },
+                 { ParamID::roomDecay, 1.f }, { ParamID::micDist, mic }, { ParamID::detune, uni } };
+    };
+    static const std::vector<Style> s {
+        { "UPRIGHT", "The default upright: top lid open, a small distance from the wall.",
+          v (1.f, 1.f, 1.f, 1.f, 1.f, 0.f, 0.3f, 0.f, 0.f, 1.f, 0.2f, 0.5f, 1.f) },
+        { "STUDIO", "Close and dry, a little brighter: for a mix.",
+          v (1.2f, 1.f, 0.8f, 1.f, 1.f, 0.f, 0.6f, 0.f, 2.f, 0.f, 0.15f, 0.2f, 1.f) },
+        { "FELT", "The practice pedal: felt between hammers and strings, microphones close, the action clearly heard.",
+          v (1.f, 0.6f, 1.3f, 1.2f, 1.f, 0.5f, 0.3f, 0.f, 1.f, 2.f, 0.25f, 0.1f, 1.f) },
+        { "LIVING ROOM", "Lid closed and pushed up against the wall.",
+          v (0.85f, 1.f, 1.f, 1.f, 0.4f, 0.f, 0.f, 1.f, 0.f, 2.f, 0.25f, 0.7f, 1.2f) },
+        { "PUB", "Worn hard hammers and unisons that have drifted.",
+          v (2.f, 1.3f, 1.5f, 1.f, 1.f, 0.f, 0.1f, -1.f, 2.f, 1.f, 0.2f, 0.5f, 3.f) },
+        { "HALL", "On a small stage, heard a few rows back.",
+          v (1.f, 1.f, 0.8f, 1.f, 1.f, 0.f, 1.f, 0.f, -1.f, 3.f, 0.4f, 0.8f, 1.f) },
+    };
+    return s;
+#else
     static const std::vector<Style> s {
         { "CONCERT", "The default concert grand: lid open, medium room.",
           { { ParamID::hardness, 1.f }, { ParamID::stringNl, 1.f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 1.f },
@@ -206,4 +254,5 @@ inline const std::vector<Style>& styles()
             { ParamID::room, 0.5f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.9f } } },
     };
     return s;
+#endif
 }

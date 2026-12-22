@@ -34,7 +34,7 @@ void DesignWorker::run()
         float p[piano::P_NUM];
         proc.readParams (p);
         auto np = std::make_unique<piano::Piano>();
-        np->init (sr, p);
+        np->init (sr, p, pianoModel);
         if (threadShouldExit() || ! juce::exactlyEqual (sr, proc.sampleRateHz.load())) continue;
         delete proc.ready.exchange (np.release());   // an older one the audio thread never took
         proc.builtDesign = { p[piano::P_DECAY], p[piano::P_DETUNE], p[piano::P_TUNING], p[piano::P_STRETCH], p[piano::P_WIDTH] };
@@ -70,6 +70,7 @@ bool PianoProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 
 void PianoProcessor::readParams (float* p) const
 {
+    std::fill_n (p, (int) piano::P_NUM, 0.f);   // engine parameters this plugin does not have
     const auto& m = engineMap();
     for (size_t i = 0; i < m.size(); ++i) p[m[i].engine] = toEngine (m[i].engine, raw[i]->load());
 }
@@ -95,7 +96,7 @@ void PianoProcessor::prepareToPlay (double sampleRate, int)
         || [&] { for (int e = 0; e < piano::P_NUM; ++e) if (engineIsDesign (e) && ! juce::exactlyEqual (cur->getParam (e), p[e])) return true; return false; }())
     {
         cur = std::make_unique<piano::Piano>();
-        cur->init (sampleRate, p);
+        cur->init (sampleRate, p, pianoModel);
     }
     else
         cur->allNotesOff();
