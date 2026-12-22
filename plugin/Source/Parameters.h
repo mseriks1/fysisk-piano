@@ -123,7 +123,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     addF (ParamID::bass, "Bass", NormalisableRange<float> (-15.f, 15.f, 0.1f), 0.f, dbSigned, num);
     addF (ParamID::bright, "Brightness", NormalisableRange<float> (-15.f, 15.f, 0.1f), 0.f, dbSigned, num);
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::roomType, 1 }, "Room Type", roomTypeNames(), 1));
-    addF (ParamID::room, "Room Amount", NormalisableRange<float> (0.f, 1.f, 0.01f), 0.2f, pct, pctIn);
+    addF (ParamID::room, "Room Amount", NormalisableRange<float> (0.f, 1.f, 0.01f), 0.3f, pct, pctIn);
     addF (ParamID::roomDecay, "Room Decay", skewed (0.5f, 2.f, 0.01f, 1.f), 1.f, times, num);
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sustainMode, 1 }, "Sustain Pedal Polarity", sustainModeNames(), 0));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sustainHold, 1 }, "Sustain Hold", false));
@@ -140,7 +140,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     auto freqIn = [] (const String& t) { const float v = t.retainCharacters ("0123456789.").getFloatValue();
                                          return t.containsIgnoreCase ("k") ? v * 1000.f : v; };
     auto q = [] (float v, int) { return "Q " + String (v, 2); };
-    addF2 (ParamID::micDist, "Mic Distance", NormalisableRange<float> (0.f, 1.f, 0.01f), 0.3f,
+    addF2 (ParamID::micDist, "Mic Distance", NormalisableRange<float> (0.f, 1.f, 0.01f), 0.6f,
            [] (float v, int) { return v < 0.005f ? String ("close") : v > 0.995f ? String ("far") : String (roundToInt (v * 100.f)) + " %"; }, pctIn);
     addF2 (ParamID::bassFreq, "Bass Frequency", skewed (40.f, 500.f, 1.f, 120.f), 120.f, freq, freqIn);
     addF2 (ParamID::lmGain, "Low Mid Gain", NormalisableRange<float> (-15.f, 15.f, 0.1f), 0.f, dbSigned, num);
@@ -161,27 +161,27 @@ inline const std::vector<Style>& styles()
         { "CONCERT", "The default concert grand: lid open, medium room.",
           { { ParamID::hardness, 1.f }, { ParamID::stringNl, 1.f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 1.f },
             { ParamID::lid, 1.f }, { ParamID::bass, 0.f }, { ParamID::bright, 0.f }, { ParamID::roomType, 1.f },
-            { ParamID::room, 0.2f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.3f } } },
+            { ParamID::room, 0.3f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.6f } } },
         { "STUDIO", "Close and dry, a little brighter: for a mix.",
           { { ParamID::hardness, 1.15f }, { ParamID::stringNl, 1.f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 1.f },
             { ParamID::lid, 1.f }, { ParamID::bass, 0.f }, { ParamID::bright, 2.f }, { ParamID::roomType, 0.f },
-            { ParamID::room, 0.2f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.1f } } },
+            { ParamID::room, 0.2f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.35f } } },
         { "POP", "Hard hammers and extra brilliance that cut through a band.",
           { { ParamID::hardness, 1.7f }, { ParamID::stringNl, 1.3f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 0.8f },
             { ParamID::lid, 1.f }, { ParamID::bass, 1.5f }, { ParamID::bright, 4.f }, { ParamID::roomType, 0.f },
-            { ParamID::room, 0.15f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.05f } } },
+            { ParamID::room, 0.15f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.25f } } },
         { "WARM", "Soft hammers, lid half closed, a warm chamber.",
           { { ParamID::hardness, 0.6f }, { ParamID::stringNl, 0.8f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 1.2f },
             { ParamID::lid, 0.4f }, { ParamID::bass, 1.f }, { ParamID::bright, -2.f }, { ParamID::roomType, 2.f },
-            { ParamID::room, 0.3f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.4f } } },
+            { ParamID::room, 0.3f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.6f } } },
         { "HALL", "A concert hall seat a few rows back.",
           { { ParamID::hardness, 1.f }, { ParamID::stringNl, 1.f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 1.f },
             { ParamID::lid, 1.f }, { ParamID::bass, 0.f }, { ParamID::bright, -1.f }, { ParamID::roomType, 3.f },
-            { ParamID::room, 0.45f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.7f } } },
+            { ParamID::room, 0.45f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.8f } } },
         { "CHURCH", "A long stone room.",
           { { ParamID::hardness, 0.9f }, { ParamID::stringNl, 1.f }, { ParamID::soundboard, 1.f }, { ParamID::sympathetic, 1.f },
             { ParamID::lid, 1.f }, { ParamID::bass, 0.f }, { ParamID::bright, -1.f }, { ParamID::roomType, 4.f },
-            { ParamID::room, 0.5f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.8f } } },
+            { ParamID::room, 0.5f }, { ParamID::roomDecay, 1.f }, { ParamID::micDist, 0.9f } } },
     };
     return s;
 }

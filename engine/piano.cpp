@@ -134,10 +134,10 @@ static double tune(const char* n, double d) { const char* v = getenv(n); return 
 #else
 static double tune(const char*, double d) { return d; }
 #endif
-#define STR_QW tune("QW", 8e4)
-#define STR_QP tune("QP", 6e4)
-#define STR_B3W tune("B3W", 1e-10)
-#define STR_B3P tune("B3P", 2e-10)
+#define STR_QW tune("QW", 1e4)
+#define STR_QP tune("QP", 2e4)
+#define STR_B3W tune("B3W", 1e-9)
+#define STR_B3P tune("B3P", 7e-10)
 double sigmaString(const PhysString& p, double f, double, double) {
   const double PI = 3.14159265358979;
   double R = 2.0 * PI * ETA_AIR + PI * p.D * pm::sqrt(PI * ETA_AIR * RHO_AIR * f);
@@ -282,7 +282,7 @@ void Piano::init(double sampleRate, const float* p) {
   params[P_DECAY] = 1.0f;
   params[P_DETUNE] = 1.0f;
   params[P_WIDTH] = 0.7f;
-  params[P_ROOM] = 0.2f;
+  params[P_ROOM] = 0.3f;
   params[P_HAMMERNOISE] = 1.0f;
   params[P_STRINGNL] = 1.0f;
   params[P_PEDALNOISE] = 0.5f;
@@ -293,7 +293,7 @@ void Piano::init(double sampleRate, const float* p) {
   params[P_LID] = 1.0f;
   params[P_TUNING] = 440.0f;
   params[P_STRETCH] = 1.0f;
-  params[P_MICDIST] = 0.3f;
+  params[P_MICDIST] = 0.6f;
   params[P_BASSFREQ] = 120.0f;
   params[P_LMGAIN] = 0.0f;
   params[P_LMFREQ] = 400.0f;
@@ -484,7 +484,7 @@ void Piano::init(double sampleRate, const float* p) {
   noiseSeed = 12345u;
 
   dcxL = dcyL = dcxR = dcyR = 0.f;
-  outGain = 0.0042f;
+  outGain = 0.005f;
   symCoef = 1.0f / 40000.0f;
 }
 
@@ -1314,19 +1314,20 @@ void Piano::designTone() {
   double md = params[P_MICDIST];
   if (md < 0.0) md = 0.0;
   if (md > 1.0) md = 1.0;
-  micDirect = (float)(tune("DGC", 0.35) + (directGain - tune("DGC", 0.35)) * md);
-  micEr = (float)(0.25 + 1.0 * md);
-  micCase = (float)(0.4 + 1.0 * md);
+  // 0.6 (the default) is the reference sound: nothing changed
+  const double t = md - 0.6;
+  micDirect = (float)(t < 0.0 ? directGain + (-t / 0.6) * (0.35 - directGain) : directGain);
+  micEr = (float)(1.0 + 1.5 * t);
+  micCase = (float)(1.0 + 1.2 * t);
   for (int c = 0; c < 2; ++c) {
     designShelf(toneBass[c], params[P_BASSFREQ], params[P_BASS], false, fs);
     designPeak(toneLM[c], params[P_LMFREQ], params[P_LMGAIN], params[P_LMQ], fs);
     designPeak(toneHM[c], clampF(params[P_HMFREQ]), params[P_HMGAIN], params[P_HMQ], fs);
     designShelf(toneBright[c], clampF(params[P_BRIGHTFREQ]), params[P_BRIGHT], true, fs);
-    // fixed voicing, measured against close recordings of a concert grand:
-    // the model lacked body around 500 Hz and the air band above 7 kHz
-    designPeak(voiceBody[c], 520.0, tune("VBG", 4.0), 0.8, fs);
-    designShelf(voiceAir[c], clampF(7000.0), tune("VAG", 6.0), true, fs);
-    designShelf(micAir[c], clampF(5000.0), 4.0 * (0.4 - md), true, fs);
+    // optional fixed voicing (off: the 0.1.0 balance was preferred by ear)
+    designPeak(voiceBody[c], 520.0, tune("VBG", 0.0), 0.8, fs);
+    designShelf(voiceAir[c], clampF(7000.0), tune("VAG", 0.0), true, fs);
+    designShelf(micAir[c], clampF(5000.0), -6.0 * t, true, fs);
     // a closed lid shadows the treble and the upper mids
     double lid = params[P_LID];
     if (lid < 0.0) lid = 0.0;
