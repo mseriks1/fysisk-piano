@@ -60,13 +60,14 @@ public:
     float getUiScale() const { return uiScale.load(); }
     void setUiScale (float s) { uiScale.store (s); }
 
+    void readParams (float* engineParams) const;            // all engine values from the parameters
+
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;   // the on-screen keyboard
     static constexpr int stateVersion = 1;
 
 private:
     friend class DesignWorker;
-    void readParams (float* engineParams) const;            // all engine values from the parameters
     void designValues (std::array<float, 5>& v) const;      // the values that need a rebuild
     void handleMidi (const juce::MidiMessage& m);
     void updatePedals();

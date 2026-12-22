@@ -93,6 +93,78 @@ juce::Font DialLookAndFeel::getComboBoxFont (juce::ComboBox&)
     return juce::FontOptions (13.f, juce::Font::bold);
 }
 
+// -------------------------------------------------------------- EQ curve
+bool EqCurve::update()
+{
+    float p[piano::P_NUM];
+    proc.readParams (p);
+    const auto s = piano::eqFromParams (p);
+    if (valid && std::memcmp (&s, &last, sizeof (s)) == 0) return false;
+    last = s;
+    valid = true;
+    repaint();
+    return true;
+}
+
+void EqCurve::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat();
+    g.setColour (fpc::bg.withAlpha (0.6f));
+    g.fillRoundedRectangle (r, 4.f);
+    const float range = 18.f;   // dB shown above and below 0
+    auto xOf = [&] (double f) { return r.getX() + (float) (std::log (f / 20.0) / std::log (1000.0)) * r.getWidth(); };
+    auto yOf = [&] (float db) { return r.getCentreY() - juce::jlimit (-range, range, db) / range * r.getHeight() * 0.5f; };
+    g.setFont (juce::FontOptions (9.f));
+    for (double f : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
+    {
+        const float x = xOf (f);
+        g.setColour (fpc::line.withAlpha (0.5f));
+        g.drawVerticalLine ((int) x, r.getY(), r.getBottom());
+        g.setColour (fpc::dim.withAlpha (0.7f));
+        g.drawText (f >= 1000 ? juce::String ((int) (f / 1000)) + "k" : juce::String ((int) f), (int) x + 2, (int) r.getBottom() - 11, 30, 10,
+                    juce::Justification::left);
+    }
+    for (float db : { -12.f, -6.f, 6.f, 12.f })
+    {
+        g.setColour (fpc::line.withAlpha (0.35f));
+        g.drawHorizontalLine ((int) yOf (db), r.getX(), r.getRight());
+    }
+    g.setColour (fpc::line);
+    g.drawHorizontalLine ((int) yOf (0.f), r.getX(), r.getRight());
+
+    piano::Biquad b[4];
+    const double fs = 48000.0;
+    piano::eqDesign (last, fs, b);
+    juce::Path path, fill;
+    const int n = juce::jmax (2, (int) r.getWidth());
+    for (int i = 0; i < n; ++i)
+    {
+        const double f = 20.0 * std::pow (1000.0, (double) i / (n - 1));
+        float db = 0.f;
+        for (int k = 0; k < 4; ++k) db += piano::biquadDb (b[k], juce::jmin (f, 0.499 * fs), fs);
+        const float x = r.getX() + (float) i, y = yOf (db);
+        if (i == 0) { path.startNewSubPath (x, y); fill.startNewSubPath (x, yOf (0.f)); }
+        else path.lineTo (x, y);
+        fill.lineTo (x, y);
+    }
+    fill.lineTo (r.getRight(), yOf (0.f));
+    fill.closeSubPath();
+    g.setColour (fpc::room.withAlpha (0.15f));
+    g.fillPath (fill);
+    g.setColour (fpc::room);
+    g.strokePath (path, juce::PathStrokeType (1.6f));
+    // band markers
+    const juce::Colour cols[4] = { fpc::room, fpc::room.brighter (0.4f), fpc::room.brighter (0.4f), fpc::room };
+    for (int k = 0; k < 4; ++k)
+    {
+        const float x = xOf (juce::jlimit (20.0, 20000.0, (double) last.freq[k]));
+        float db = 0.f;
+        for (int j = 0; j < 4; ++j) db += piano::biquadDb (b[j], juce::jmin ((double) last.freq[k], 0.499 * fs), fs);
+        g.setColour (cols[k]);
+        g.fillEllipse (x - 3.5f, yOf (db) - 3.5f, 7.f, 7.f);
+    }
+}
+
 // -------------------------------------------------------------- editor
 PianoEditor::PianoEditor (PianoProcessor& p)
     : AudioProcessorEditor (&p), proc (p), keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
@@ -143,16 +215,20 @@ PianoEditor::PianoEditor (PianoProcessor& p)
     addKnob (ParamID::width, "WIDTH", "Stereo width of the keyboard (bass left, treble right). Rebuilds the strings.", fpc::wood);
     addKnob (ParamID::micDist, "MIC", "Microphone distance. Close = direct, clear and present (the strings and hammers up close). "
              "Far = more lid and floor reflections and case sound, softer air band.", fpc::wood);
-    addKnob (ParamID::bass, "BASS", "Low shelf gain.", fpc::room);
-    addKnob (ParamID::bassFreq, "FREQ", "Low shelf frequency.", fpc::room);
+    addKnob (ParamID::bass, "LOW", "Low band gain (shelf, or bell with LOW BELL).", fpc::room);
+    addKnob (ParamID::bassFreq, "FREQ", "Low band frequency.", fpc::room);
+    addKnob (ParamID::bassQ, "Q", "Low band Q. As a shelf: 0.71 = plain shelf, higher = a dip above the shelf and a sharper knee. "
+             "As a bell: higher = narrower.", fpc::room);
     addKnob (ParamID::lmGain, "LOW MID", "Low-mid bell gain (body, warmth or boxiness).", fpc::room);
     addKnob (ParamID::lmFreq, "FREQ", "Low-mid bell frequency.", fpc::room);
     addKnob (ParamID::lmQ, "Q", "Low-mid bell width (higher = narrower).", fpc::room);
     addKnob (ParamID::hmGain, "HIGH MID", "High-mid bell gain (presence, attack, clarity).", fpc::room);
     addKnob (ParamID::hmFreq, "FREQ", "High-mid bell frequency.", fpc::room);
     addKnob (ParamID::hmQ, "Q", "High-mid bell width (higher = narrower).", fpc::room);
-    addKnob (ParamID::bright, "TREBLE", "High shelf gain (brightness, air).", fpc::room);
-    addKnob (ParamID::brightFreq, "FREQ", "High shelf frequency.", fpc::room);
+    addKnob (ParamID::bright, "HIGH", "High band gain: brightness and air (shelf, or bell with HIGH BELL).", fpc::room);
+    addKnob (ParamID::brightFreq, "FREQ", "High band frequency.", fpc::room);
+    addKnob (ParamID::brightQ, "Q", "High band Q. As a shelf: 0.71 = plain shelf, higher = a dip below the shelf and a sharper knee. "
+             "As a bell: higher = narrower.", fpc::room);
     addKnob (ParamID::room, "AMOUNT", "How much room reverb.", fpc::room);
     addKnob (ParamID::roomDecay, "DECAY", "Room reverb time, relative to the chosen room type.", fpc::room);
     addKnob (ParamID::volume, "VOLUME", "Output level.", fpc::text);
@@ -161,9 +237,9 @@ PianoEditor::PianoEditor (PianoProcessor& p)
         { "HAMMER & ACTION", fpc::accent, {}, 0, 4 },
         { "STRINGS", fpc::steel, {}, 4, 9 },
         { "BODY & MIC", fpc::wood, {}, 9, 14 },
-        { "EQ", fpc::room, {}, 14, 24 },
-        { "ROOM", fpc::room, {}, 24, 26 },
-        { "OUTPUT", fpc::line, {}, 26, 27 },
+        { "EQ", fpc::room, {}, 14, 26 },
+        { "ROOM", fpc::room, {}, 26, 28 },
+        { "OUTPUT", fpc::line, {}, 28, 29 },
     };
     for (auto& s : sections)
     {
@@ -172,6 +248,18 @@ PianoEditor::PianoEditor (PianoProcessor& p)
         t->setColour (juce::Label::textColourId, fpc::text);
         canvas.addAndMakeVisible (t);
     }
+
+    canvas.addAndMakeVisible (eqCurve);
+    eqOnB.setColour (juce::ToggleButton::tickColourId, fpc::room);
+    eqOnB.setTooltip ("EQ on/off (for comparing). The EQ glides when you turn a knob, so it never clicks.");
+    eqOnAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, ParamID::eqOn, eqOnB);
+    bassBellB.setColour (juce::ToggleButton::tickColourId, fpc::room);
+    bassBellB.setTooltip ("Low band as a bell instead of a shelf.");
+    bassBellAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, ParamID::bassBell, bassBellB);
+    trebleBellB.setColour (juce::ToggleButton::tickColourId, fpc::room);
+    trebleBellB.setTooltip ("High band as a bell instead of a shelf.");
+    trebleBellAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, ParamID::trebleBell, trebleBellB);
+    for (auto* b : { &eqOnB, &bassBellB, &trebleBellB }) canvas.addAndMakeVisible (b);
 
     roomTypeBox.addItemList (roomTypeNames(), 1);
     roomTypeBox.setTooltip ("Room type: Studio (small, dry), Room, Chamber (small, live), Hall, Church (long), Plate (dense, bright).");
@@ -328,23 +416,28 @@ void PianoEditor::resized()
     sections[0].box = { 16, 110, 272, 158 };
     sections[1].box = { 298, 110, 334, 158 };
     sections[2].box = { 642, 110, 342, 158 };
-    sections[3].box = { 16, 276, 584, 158 };
-    sections[4].box = { 610, 276, 254, 158 };
-    sections[5].box = { 874, 276, 110, 158 };
-    pedalBox = { 16, 442, 968, 58 };
+    sections[3].box = { 16, 276, 648, 232 };
+    sections[4].box = { 674, 276, 220, 232 };
+    sections[5].box = { 904, 276, 80, 232 };
+    pedalBox = { 16, 516, 968, 58 };
+    eqCurve.setBounds (28, 298, 624, 70);
+    bassBellB.setBounds (16 + 648 - 300, 279, 90, 17);
+    trebleBellB.setBounds (16 + 648 - 204, 279, 90, 17);
+    eqOnB.setBounds (16 + 648 - 108, 279, 96, 17);
 
     for (size_t si = 0; si < sections.size(); ++si)
     {
         const auto& sec = sections[si];
-        const int kw = si == 3 ? 56 : 62;
+        const int kw = si == 3 ? 52 : (si == 4 ? 54 : 62);
         sectionTitles[(int) si]->setBounds (sec.box.getX() + 10, sec.box.getY() + 4, sec.box.getWidth() - 20, 18);
         auto area = sec.box;
         if (si == 4)   // room: type selector on the left
         {
-            roomTypeBox.setBounds (area.getX() + 12, area.getCentreY() - 14, 100, 28);
-            area.removeFromLeft (112);
+            roomTypeBox.setBounds (area.getX() + 10, sec.box.getY() + 120, 96, 28);
+            area.removeFromLeft (104);
         }
-        const int n = sec.to - sec.from, x0 = area.getX() + (area.getWidth() - n * kw) / 2, ky = sec.box.getY() + 24;
+        const int n = sec.to - sec.from, x0 = area.getX() + (area.getWidth() - n * kw) / 2;
+        const int ky = sec.box.getY() + (si == 3 ? 96 : (sec.box.getHeight() > 200 ? 72 : 24));
         for (int i = sec.from; i < sec.to; ++i)
         {
             auto& k = *knobs[(size_t) i];
@@ -359,13 +452,14 @@ void PianoEditor::resized()
     holdB.setBounds (pedalBox.getX() + 300, pedalBox.getY() + 22, 150, 28);
     softB.setBounds (pedalBox.getX() + 458, pedalBox.getY() + 22, 150, 28);
 
-    keyboard.setBounds (16, 508, 968, 160);
+    keyboard.setBounds (16, 582, 968, 160);
     keyboard.setKeyWidth (968.f / 52.f);
     keyboard.setBlackNoteLengthProportion (0.62f);
 }
 
 void PianoEditor::timerCallback()
 {
+    eqCurve.update();
     const bool sus = proc.sustainIsDown(), soft = proc.softIsDown();
     const float db = proc.outputPeakDb();
     meterDb = db > meterDb ? db : juce::jmax (-100.f, meterDb - 1.5f);

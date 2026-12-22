@@ -28,6 +28,19 @@ public:
     juce::Font getComboBoxFont (juce::ComboBox&) override;
 };
 
+// The EQ's frequency response, computed from the same filters the engine uses.
+class EqCurve : public juce::Component
+{
+public:
+    explicit EqCurve (PianoProcessor& p) : proc (p) { setInterceptsMouseClicks (false, false); }
+    void paint (juce::Graphics&) override;
+    bool update();   // true if the curve changed
+private:
+    PianoProcessor& proc;
+    piano::EqSettings last {};
+    bool valid = false;
+};
+
 class PianoEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -36,7 +49,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int baseW = 1000, baseH = 684;
+    static constexpr int baseW = 1000, baseH = 756;
 
 private:
     void timerCallback() override;
@@ -67,6 +80,9 @@ private:
     juce::ToggleButton holdB { "SUSTAIN HOLD" }, softB { "UNA CORDA" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> holdAttach, softAttach;
     juce::Label polarityLabel;
+    EqCurve eqCurve { proc };
+    juce::ToggleButton eqOnB { "EQ ON" }, bassBellB { "LOW BELL" }, trebleBellB { "HIGH BELL" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> eqOnAttach, bassBellAttach, trebleBellAttach;
     juce::MidiKeyboardComponent keyboard;
     juce::Rectangle<int> topBox, pedalBox;
     bool sustainLed = false, softLed = false;

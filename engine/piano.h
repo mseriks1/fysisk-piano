@@ -184,9 +184,24 @@ enum Param {
   P_HMGAIN = 24,        // high-mid peak gain (dB, -15..15)
   P_HMFREQ = 25,        // high-mid peak frequency (Hz, 800..10000)
   P_HMQ = 26,           // high-mid peak Q (0.3..4)
-  P_BRIGHTFREQ = 27,    // brightness shelf frequency (Hz, 1500..16000)
-  P_NUM = 28
+  P_BRIGHTFREQ = 27,    // brightness shelf frequency (Hz, 1000..20000)
+  P_BASSQ = 28,         // bass band Q (0.2..10; 0.707 = plain shelf)
+  P_BRIGHTQ = 29,       // treble band Q
+  P_EQON = 30,          // EQ on (1) / off (0)
+  P_BASSBELL = 31,      // bass band: 0 = shelf, 1 = bell
+  P_TREBLEBELL = 32,    // treble band: 0 = shelf, 1 = bell
+  P_NUM = 33
 };
+
+// 4-band EQ (bass, low mid, high mid, treble). Shared by the engine and the
+// plugin's curve display, so the picture is exactly what is heard.
+struct EqSettings {
+  float gain[4], freq[4], q[4];
+  bool bell[4];  // band 0 and 3: bell instead of shelf (1 and 2 are always bells)
+};
+EqSettings eqFromParams(const float* params);   // params: P_NUM engine values
+void eqDesign(const EqSettings& s, double fs, Biquad out[4]);
+float biquadDb(const Biquad& b, double f, double fs);
 
 class Piano {
  public:
@@ -214,6 +229,7 @@ class Piano {
   void allocateBuffers();
   void designRoom();
   void designTone();
+  void smoothEq(int n);
   void activate(Key& k);
   void deactivate(Key& k);
   void updateDamper(Key& k);
@@ -278,7 +294,9 @@ class Piano {
   float roomModDepth, roomLevel;
   float preBuf[PRE_MAX];
   int preIdx, preLen;
-  Biquad toneBass[2], toneBright[2], toneLid[2], toneLM[2], toneHM[2];
+  Biquad eqL[4], eqR[4], toneLid[2];
+  EqSettings eqCur;
+  bool eqMoving;
   Biquad voiceBody[2], voiceAir[2], micAir[2];
   float micDirect, micEr, micCase;
   float diffBuf[4][4096];

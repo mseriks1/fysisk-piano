@@ -1,4 +1,4 @@
-# FYSISK PIANO 0.2.1 (ARTINOD)
+# FYSISK PIANO 0.3.0 (ARTINOD)
 
 Fysisk modellert flygel som instrument-plugin. Ingen samples: hver streng, hammer, demper, resonansbunnen, kassen og rommet
 regnes ut mens du spiller. AU og VST3 for Mac (Logic Pro er hovedvert), og Standalone for rask prøving.
@@ -8,7 +8,7 @@ regnes ut mens du spiller. AU og VST3 for Mac (Logic Pro er hovedvert), og Stand
 | | |
 |---|---|
 | Produktnavn | FYSISK PIANO (arbeidsnavn) |
-| Versjon | 0.2.1 |
+| Versjon | 0.3.0 |
 | AU | `aumu FyPn Artn` (instrument: MIDI inn, stereo ut) |
 | Bundle | `no.artinod.fysiskpiano` |
 | Produsent | ARTINOD (`Artn`) |
@@ -66,11 +66,12 @@ Første gang tar det omtrent et halvt sekund før lyden er klar. Da designes 230
 | LID | Hvor åpent lokket er. Lukket gir svakere og mørkere diskant. Standard: åpent |
 | WIDTH | Stereobredde: bass til venstre, diskant til høyre. Standard 70 % |
 | MIC | Mikrofonavstand. Nær gir direkte, klar og nær lyd. Fjern gir mer refleksjoner fra lokk og gulv, mer kasse og mykere diskant. Standard 60 %, som er grunnlyden fra 0.1.0 |
-| **EQ** | |
-| BASS / FREQ | Bass-hylle, ±15 dB, 40–500 Hz (standard 120 Hz) |
-| LOW MID / FREQ / Q | Parametrisk klokke for kropp og varme, ±15 dB, 100–1500 Hz, Q 0.3–4 |
-| HIGH MID / FREQ / Q | Parametrisk klokke for presens og klarhet, ±15 dB, 0,8–10 kHz, Q 0.3–4 |
-| TREBLE / FREQ | Diskant-hylle, ±15 dB, 1,5–16 kHz (standard 3 kHz) |
+| **EQ** | Fire bånd med variabel Q på alle. Kurven over knappene viser nøyaktig det du hører |
+| LOW / FREQ / Q | Lavt bånd, ±15 dB, 20 Hz–1 kHz. Hylle som standard, eller klokke med LOW BELL. Som hylle gir Q 0.71 en ren hylle, og høyere Q gir en skarpere kne med en liten motsatt bølge |
+| LOW MID / FREQ / Q | Mellomtone 1 (klokke), ±15 dB, 40 Hz–2 kHz, Q 0.2–10 |
+| HIGH MID / FREQ / Q | Mellomtone 2 (klokke), ±15 dB, 300 Hz–16 kHz, Q 0.2–10 |
+| HIGH / FREQ / Q | Høyt bånd, ±15 dB, 1–20 kHz. Hylle som standard, eller klokke med HIGH BELL |
+| EQ ON | Av/på for å sammenligne |
 | **ROOM** | |
 | Romtype | Studio (lite, dempet), Room, Chamber (lite og levende), Hall (konsertsal), Church (lang steinklang) og Plate (tett og lys) |
 | AMOUNT | Hvor mye romklang. Standard 30 % |
@@ -82,10 +83,14 @@ Første gang tar det omtrent et halvt sekund før lyden er klar. Da designes 230
 | SUSTAIN HOLD | Holder sustain nede uten pedal. Kommer i tillegg til den ekte pedalen |
 | UNA CORDA | Venstrepedalen holdes nede. Den styres også av CC67 |
 
-## Endret i 0.2.1
+## Endret i 0.3.0
 
-Grunnlyden er tilbake til 0.1.0, fordi den låt best på øret. Med standardinnstillinger er lyden identisk med 0.1.0.
-EQ med fire bånd og MIC (mikrofonavstand) fra 0.2.0 er beholdt. MIC under 60 % gir nærere lyd, og over 60 % gir fjernere.
+- **Ny EQ.** Den har fire bånd med variabel Q på alle, og det lave og høye båndet kan være hylle eller klokke.
+- **Presise klokker.** Klokkefiltrene er «matchet» mot analoge filtre, så de beholder formen også høyt i diskanten. Vanlige digitale EQ-er klemmer kurven sammen der.
+- **Ingen klikk.** EQ-en glir over ca. 20 ms når du vrir på en knapp eller automatiserer, så den verken klikker eller «zipper».
+- **EQ før rommet.** EQ-en sitter nå på selve pianoet, før romklangen, slik en lydtekniker ville EQ-et instrumentet.
+- **Kurvevisning** av EQ-en.
+- **Grunnlyden er urørt.** Den er den samme som i 0.1.0, og med EQ-en flat er lyden identisk.
 
 Klaviaturet nederst kan spilles med musen, og det er nyttig i Standalone. Lampene SUSTAIN og UNA CORDA viser pedalene.
 

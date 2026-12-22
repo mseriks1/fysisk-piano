@@ -192,15 +192,60 @@ int main (int argc, char** argv)
             setP (p, ParamID::hmGain, rt % 2 ? -15.f : 15.f);
             setP (p, ParamID::hmFreq, rt % 2 ? 10000.f : 800.f);
             setP (p, ParamID::brightFreq, rt % 2 ? 16000.f : 1500.f);
-            setP (p, ParamID::bassFreq, rt % 2 ? 40.f : 500.f);
+            setP (p, ParamID::bassFreq, rt % 2 ? 20.f : 1000.f);
+            setP (p, ParamID::bassQ, rt % 2 ? 10.f : 0.2f);
+            setP (p, ParamID::brightQ, rt % 2 ? 0.2f : 10.f);
+            setP (p, ParamID::bassBell, (float) (rt % 2));
+            setP (p, ParamID::trebleBell, (float) ((rt / 2) % 2));
             auto y = play (p, fs, 1.0, { { 0.0, on (36, 127) }, { 0.0, on (84, 127) }, { 0.2, cc (64, 127) }, { 0.6, cc (64, 0) },
                                          { 0.7, off (36) }, { 0.7, off (84) } });
             float peak;
             CHECK (finite (y, peak) && peak < 1.2f, "room type " + juce::String (rt) + " peak " + juce::String (peak));
         }
         for (const auto& id : { ParamID::roomType, ParamID::bright, ParamID::bass, ParamID::lid, ParamID::pedalNoise, ParamID::micDist, ParamID::lmGain,
-                                 ParamID::lmQ, ParamID::hmGain, ParamID::hmFreq, ParamID::brightFreq, ParamID::bassFreq })
+                                 ParamID::lmQ, ParamID::hmGain, ParamID::hmFreq, ParamID::brightFreq, ParamID::bassFreq,
+                                 ParamID::bassQ, ParamID::brightQ, ParamID::bassBell, ParamID::trebleBell })
             if (auto* prm = p.apvts.getParameter (id)) prm->setValueNotifyingHost (prm->getDefaultValue());
+    }
+
+    // EQ: a +12 dB high-mid bell is heard, EQ OFF removes it, and turning a knob while playing glides without clicks
+    {
+        auto run = [&] { return play (p, fs, 1.0, { { 0.0, on (72, 90) }, { 0.9, off (72) } }); };
+        auto flat = run();
+        setP (p, ParamID::hmGain, 12.f);
+        setP (p, ParamID::hmFreq, 1000.f);
+        play (p, fs, 0.2, {});
+        auto boosted = run();
+        setP (p, ParamID::eqOn, 0.f);
+        play (p, fs, 0.2, {});
+        auto off = run();
+        setP (p, ParamID::eqOn, 1.f);
+        const double a = rmsDb (flat[0], fs, 0.05, 0.8), b = rmsDb (boosted[0], fs, 0.05, 0.8), c = rmsDb (off[0], fs, 0.05, 0.8);
+        std::printf ("EQ: flat %.1f dB, high-mid +12 dB at 1 kHz %.1f dB, EQ off %.1f dB\n", a, b, c);
+        CHECK (b > a + 1.0, "high-mid boost is heard");
+        CHECK (std::abs (c - a) < 0.3, "EQ OFF is flat");
+        // sweep the bell during a held chord: the largest sample-to-sample jump stays like a plain chord's
+        std::vector<Ev> evs { { 0.0, on (48, 100) }, { 0.0, on (64, 100) } };
+        auto y0 = play (p, fs, 1.0, evs);
+        play (p, fs, 3.0, { { 0.0, cc (120, 0) } });
+        juce::AudioBuffer<float> buf (2, 256);
+        float maxStep = 0, prev = 0;
+        juce::MidiBuffer m0;
+        m0.addEvent (on (48, 100), 0); m0.addEvent (on (64, 100), 0);
+        for (int blk = 0; blk < 190; ++blk)
+        {
+            setP (p, ParamID::hmFreq, blk % 20 < 10 ? 500.f : 8000.f);
+            juce::MidiBuffer empty;
+            p.processBlock (buf, blk == 0 ? m0 : empty);
+            for (int i = 0; i < 256; ++i) { if (blk > 4) maxStep = juce::jmax (maxStep, std::abs (buf.getSample (0, i) - prev)); prev = buf.getSample (0, i); }
+        }
+        float ref = 0;
+        for (size_t i = 5 * 256; i < y0[0].size(); ++i) ref = juce::jmax (ref, std::abs (y0[0][i] - y0[0][i - 1]));
+        std::printf ("EQ sweep: largest step %.4f (chord alone with the boost %.4f)\n", maxStep, ref);
+        CHECK (maxStep < 3.f * ref + 1e-4f, "EQ glides without clicks");
+        setP (p, ParamID::hmGain, 0.f);
+        setP (p, ParamID::hmFreq, 2500.f);
+        play (p, fs, 3.0, { { 0.0, cc (120, 0) } });
     }
 
     // presets and state

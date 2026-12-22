@@ -38,6 +38,12 @@ namespace ParamID
     inline constexpr const char* hmFreq      = "hmfreq";       // high-mid peak Hz
     inline constexpr const char* hmQ         = "hmq";          // high-mid peak Q
     inline constexpr const char* brightFreq  = "brightfreq";   // brightness shelf Hz
+    // 0.3.0
+    inline constexpr const char* bassQ       = "bassq";        // bass band Q
+    inline constexpr const char* brightQ     = "brightq";      // treble band Q
+    inline constexpr const char* eqOn        = "eqon";         // EQ on/off
+    inline constexpr const char* bassBell    = "bassbell";     // bass band: shelf / bell
+    inline constexpr const char* trebleBell  = "treblebell";   // treble band: shelf / bell
 }
 
 inline juce::StringArray roomTypeNames()    { return { "Studio", "Room", "Chamber", "Hall", "Church", "Plate" }; }
@@ -69,6 +75,9 @@ inline const std::vector<EngineMap>& engineMap()
         { ParamID::lmQ, piano::P_LMQ },                { ParamID::hmGain, piano::P_HMGAIN },
         { ParamID::hmFreq, piano::P_HMFREQ },          { ParamID::hmQ, piano::P_HMQ },
         { ParamID::brightFreq, piano::P_BRIGHTFREQ },
+        { ParamID::bassQ, piano::P_BASSQ },            { ParamID::brightQ, piano::P_BRIGHTQ },
+        { ParamID::eqOn, piano::P_EQON },              { ParamID::bassBell, piano::P_BASSBELL },
+        { ParamID::trebleBell, piano::P_TREBLEBELL },
     };
     return m;
 }
@@ -142,14 +151,27 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     auto q = [] (float v, int) { return "Q " + String (v, 2); };
     addF2 (ParamID::micDist, "Mic Distance", NormalisableRange<float> (0.f, 1.f, 0.01f), 0.6f,
            [] (float v, int) { return v < 0.005f ? String ("close") : v > 0.995f ? String ("far") : String (roundToInt (v * 100.f)) + " %"; }, pctIn);
-    addF2 (ParamID::bassFreq, "Bass Frequency", skewed (40.f, 500.f, 1.f, 120.f), 120.f, freq, freqIn);
+    addF2 (ParamID::bassFreq, "Bass Frequency", skewed (20.f, 1000.f, 1.f, 120.f), 120.f, freq, freqIn);
     addF2 (ParamID::lmGain, "Low Mid Gain", NormalisableRange<float> (-15.f, 15.f, 0.1f), 0.f, dbSigned, num);
-    addF2 (ParamID::lmFreq, "Low Mid Frequency", skewed (100.f, 1500.f, 1.f, 400.f), 400.f, freq, freqIn);
-    addF2 (ParamID::lmQ, "Low Mid Q", skewed (0.3f, 4.f, 0.01f, 1.f), 0.8f, q, num);
+    addF2 (ParamID::lmFreq, "Low Mid Frequency", skewed (40.f, 2000.f, 1.f, 300.f), 400.f, freq, freqIn);
+    addF2 (ParamID::lmQ, "Low Mid Q", skewed (0.2f, 10.f, 0.01f, 1.f), 0.8f, q, num);
     addF2 (ParamID::hmGain, "High Mid Gain", NormalisableRange<float> (-15.f, 15.f, 0.1f), 0.f, dbSigned, num);
-    addF2 (ParamID::hmFreq, "High Mid Frequency", skewed (800.f, 10000.f, 1.f, 2500.f), 2500.f, freq, freqIn);
-    addF2 (ParamID::hmQ, "High Mid Q", skewed (0.3f, 4.f, 0.01f, 1.f), 0.8f, q, num);
-    addF2 (ParamID::brightFreq, "Brightness Frequency", skewed (1500.f, 16000.f, 1.f, 5000.f), 3000.f, freq, freqIn);
+    addF2 (ParamID::hmFreq, "High Mid Frequency", skewed (300.f, 16000.f, 1.f, 2500.f), 2500.f, freq, freqIn);
+    addF2 (ParamID::hmQ, "High Mid Q", skewed (0.2f, 10.f, 0.01f, 1.f), 0.8f, q, num);
+    addF2 (ParamID::brightFreq, "Brightness Frequency", skewed (1000.f, 20000.f, 1.f, 5000.f), 3000.f, freq, freqIn);
+
+    // 0.3.0 (version 3 ids)
+    auto addF3 = [&] (const char* id, const char* name, NormalisableRange<float> r, float def,
+                      std::function<String (float, int)> toS, std::function<float (const String&)> fromS)
+    {
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 3 }, name, r, def,
+                                                      AudioParameterFloatAttributes().withStringFromValueFunction (toS).withValueFromStringFunction (fromS)));
+    };
+    addF3 (ParamID::bassQ, "Bass Q", skewed (0.2f, 10.f, 0.01f, 1.f), 0.71f, q, num);
+    addF3 (ParamID::brightQ, "Treble Q", skewed (0.2f, 10.f, 0.01f, 1.f), 0.71f, q, num);
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { ParamID::eqOn, 3 }, "EQ On", true));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { ParamID::bassBell, 3 }, "Bass Bell", false));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { ParamID::trebleBell, 3 }, "Treble Bell", false));
     return l;
 }
 

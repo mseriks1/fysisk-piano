@@ -220,11 +220,12 @@ void designLowpass(Biquad& b, double f, double q, double fs) {
   b.z1 = b.z2 = 0;
 }
 
-// RBJ shelving filters (slope 1)
-void designShelf(Biquad& b, double f, double gainDb, bool high, double fs) {
+// RBJ shelving filters (q = 0.707: plain shelf; higher q: bump and dip)
+void designShelf(Biquad& b, double f, double gainDb, bool high, double fs,
+                 double q = 0.70710678) {
   double A = pm::pow(10.0, gainDb / 40.0);
   double w = TWO_PI * f / fs, cw = pm::cos(w), sw = pm::sin(w);
-  double alpha = sw / 2.0 * pm::sqrt(2.0);
+  double alpha = sw / (2.0 * q);
   double sA = 2.0 * pm::sqrt(A) * alpha;
   double b0, b1, b2, a0, a1, a2;
   if (high) {
@@ -250,17 +251,36 @@ void designShelf(Biquad& b, double f, double gainDb, bool high, double fs) {
   b.a2 = (float)(a2 / a0);
 }
 
-// RBJ peaking filter
+// Peaking filter matched to the analog bell (Vicanek, "Matched second order
+// digital filters", 2016): unlike the bilinear (RBJ) design it keeps its
+// shape near Nyquist, so a treble bell at 12 kHz is not squeezed.
+// Same analog prototype as RBJ: (s^2 + s A/Q + 1) / (s^2 + s/(A Q) + 1).
 void designPeak(Biquad& b, double f, double gainDb, double q, double fs) {
-  double A = pm::pow(10.0, gainDb / 40.0);
-  double w = TWO_PI * f / fs, cw = pm::cos(w), sw = pm::sin(w);
-  double alpha = sw / (2.0 * q);
-  double a0 = 1 + alpha / A;
-  b.b0 = (float)((1 + alpha * A) / a0);
-  b.b1 = (float)(-2 * cw / a0);
-  b.b2 = (float)((1 - alpha * A) / a0);
-  b.a1 = (float)(-2 * cw / a0);
-  b.a2 = (float)((1 - alpha / A) / a0);
+  if (f > 0.49 * fs) f = 0.49 * fs;
+  double A = pm::pow(10.0, gainDb / 40.0), G = A * A;
+  double w0 = TWO_PI * f / fs, qp = 1.0 / (2.0 * q * A);
+  double a1, a2 = pm::exp(-2.0 * qp * w0);
+  if (qp <= 1.0) {
+    a1 = -2.0 * pm::exp(-qp * w0) * pm::cos(pm::sqrt(1.0 - qp * qp) * w0);
+  } else {
+    double x = pm::sqrt(qp * qp - 1.0) * w0;
+    a1 = -2.0 * pm::exp(-qp * w0) * 0.5 * (pm::exp(x) + pm::exp(-x));
+  }
+  double A0 = (1 + a1 + a2) * (1 + a1 + a2), A1 = (1 - a1 + a2) * (1 - a1 + a2), A2 = -4 * a2;
+  double s2 = pm::sin(w0 / 2);
+  double p1 = s2 * s2, p0 = 1 - p1, p2 = 4 * p0 * p1;
+  double R1 = (A0 * p0 + A1 * p1 + A2 * p2) * G * G;
+  double R2 = (-A0 + A1 + 4 * (p0 - p1) * A2) * G * G;
+  double B0 = A0, B2 = (R1 - R2 * p1 - B0) / (4 * p1 * p1), B1 = R2 + B0 + 4 * (p1 - p0) * B2;
+  double sB1 = B1 > 0 ? pm::sqrt(B1) : 0.0;
+  double W = 0.5 * (pm::sqrt(B0) + sB1);
+  double d = W * W + B2;
+  double b0 = 0.5 * (W + (d > 0 ? pm::sqrt(d) : 0.0));
+  b.b0 = (float)b0;
+  b.b1 = (float)(0.5 * (pm::sqrt(B0) - sB1));
+  b.b2 = (float)(-B2 / (4 * b0));
+  b.a1 = (float)a1;
+  b.a2 = (float)a2;
 }
 
 inline float noise(unsigned& s) {
@@ -269,6 +289,49 @@ inline float noise(unsigned& s) {
 }
 
 }  // namespace
+
+EqSettings eqFromParams(const float* p) {
+  EqSettings s;
+  const bool on = p[P_EQON] > 0.5f;
+  s.gain[0] = on ? p[P_BASS] : 0.f;
+  s.gain[1] = on ? p[P_LMGAIN] : 0.f;
+  s.gain[2] = on ? p[P_HMGAIN] : 0.f;
+  s.gain[3] = on ? p[P_BRIGHT] : 0.f;
+  s.freq[0] = p[P_BASSFREQ];
+  s.freq[1] = p[P_LMFREQ];
+  s.freq[2] = p[P_HMFREQ];
+  s.freq[3] = p[P_BRIGHTFREQ];
+  s.q[0] = p[P_BASSQ];
+  s.q[1] = p[P_LMQ];
+  s.q[2] = p[P_HMQ];
+  s.q[3] = p[P_BRIGHTQ];
+  s.bell[0] = p[P_BASSBELL] > 0.5f;
+  s.bell[1] = s.bell[2] = true;
+  s.bell[3] = p[P_TREBLEBELL] > 0.5f;
+  for (int i = 0; i < 4; ++i) {
+    if (s.q[i] < 0.1f) s.q[i] = 0.1f;
+    if (s.freq[i] < 10.f) s.freq[i] = 10.f;
+  }
+  return s;
+}
+
+void eqDesign(const EqSettings& s, double fs, Biquad out[4]) {
+  for (int i = 0; i < 4; ++i) {
+    double f = s.freq[i] > 0.45 * fs ? 0.45 * fs : s.freq[i];
+    if (s.bell[i])
+      designPeak(out[i], s.freq[i], s.gain[i], s.q[i], fs);
+    else
+      designShelf(out[i], f, s.gain[i], i == 3, fs, s.q[i]);
+  }
+}
+
+float biquadDb(const Biquad& b, double f, double fs) {
+  double w = TWO_PI * f / fs, c1 = pm::cos(w), s1 = pm::sin(w), c2 = pm::cos(2 * w), s2 = pm::sin(2 * w);
+  double nr = b.b0 + b.b1 * c1 + b.b2 * c2, ni = -(b.b1 * s1 + b.b2 * s2);
+  double dr = 1.0 + b.a1 * c1 + b.a2 * c2, di = -(b.a1 * s1 + b.a2 * s2);
+  double m = (nr * nr + ni * ni) / (dr * dr + di * di + 1e-30);
+  return (float)(4.3429448190 * pm::log(m + 1e-30));
+}
 
 // ---------------------------------------------------------------------------
 
@@ -302,6 +365,11 @@ void Piano::init(double sampleRate, const float* p) {
   params[P_HMFREQ] = 2500.0f;
   params[P_HMQ] = 0.8f;
   params[P_BRIGHTFREQ] = 3000.0f;
+  params[P_BASSQ] = 0.71f;
+  params[P_BRIGHTQ] = 0.71f;
+  params[P_EQON] = 1.0f;
+  params[P_BASSBELL] = 0.0f;
+  params[P_TREBLEBELL] = 0.0f;
   if (p)
     for (int i = 0; i < P_NUM; ++i) params[i] = p[i];
   pedalDown = false;
@@ -453,13 +521,17 @@ void Piano::init(double sampleRate, const float* p) {
   roomModDepth = (float)(0.00005 * fs);
   designRoom();
   for (int c = 0; c < 2; ++c) {
-    toneBass[c].z1 = toneBass[c].z2 = 0.f;
-    toneBright[c].z1 = toneBright[c].z2 = 0.f;
     toneLid[c].z1 = toneLid[c].z2 = 0.f;
-    toneLM[c].z1 = toneLM[c].z2 = toneHM[c].z1 = toneHM[c].z2 = 0.f;
     voiceBody[c].z1 = voiceBody[c].z2 = voiceAir[c].z1 = voiceAir[c].z2 = 0.f;
     micAir[c].z1 = micAir[c].z2 = 0.f;
   }
+  for (int i = 0; i < 4; ++i) eqL[i].z1 = eqL[i].z2 = eqR[i].z1 = eqR[i].z2 = 0.f;
+  eqCur = eqFromParams(params);
+  eqDesign(eqCur, fs, eqL);
+  for (int i = 0; i < 4; ++i) {
+    eqR[i] = eqL[i];
+  }
+  eqMoving = false;
   designTone();
   designHighpass(roomHp, 80.0, 0.7, fs);
 
@@ -1307,6 +1379,40 @@ void Piano::designRoom() {
   roomLevel = (float)pm::sqrt(1.6 / t60);
 }
 
+// Moves the EQ smoothly towards the parameter values (about 20 ms), so knob
+// moves and automation do not click or zipper.
+void Piano::smoothEq(int n) {
+  if (!eqMoving) return;
+  const EqSettings t = eqFromParams(params);
+  const float k = 1.f - (float)pm::exp(-(double)n / (0.02 * fs));
+  bool done = true;
+  for (int i = 0; i < 4; ++i) {
+    float dg = t.gain[i] - eqCur.gain[i];
+    float rf = (float)pm::log(t.freq[i] / eqCur.freq[i]);
+    float rq = (float)pm::log(t.q[i] / eqCur.q[i]);
+    if (dg * dg < 1e-4f && rf * rf < 1e-6f && rq * rq < 1e-6f) {
+      eqCur.gain[i] = t.gain[i];
+      eqCur.freq[i] = t.freq[i];
+      eqCur.q[i] = t.q[i];
+    } else {
+      done = false;
+      eqCur.gain[i] += k * dg;
+      eqCur.freq[i] *= (float)pm::exp(k * rf);
+      eqCur.q[i] *= (float)pm::exp(k * rq);
+    }
+    eqCur.bell[i] = t.bell[i];
+  }
+  Biquad nb[4];
+  eqDesign(eqCur, fs, nb);
+  for (int i = 0; i < 4; ++i) {
+    float z1 = eqL[i].z1, z2 = eqL[i].z2;
+    eqL[i] = nb[i]; eqL[i].z1 = z1; eqL[i].z2 = z2;
+    z1 = eqR[i].z1; z2 = eqR[i].z2;
+    eqR[i] = nb[i]; eqR[i].z1 = z1; eqR[i].z2 = z2;
+  }
+  if (done) eqMoving = false;
+}
+
 void Piano::designTone() {
   auto clampF = [this](double f) { return f > 0.45 * fs ? 0.45 * fs : f; };
   // microphone distance: close = more of the strings' own direct sound and
@@ -1320,10 +1426,6 @@ void Piano::designTone() {
   micEr = (float)(1.0 + 1.5 * t);
   micCase = (float)(1.0 + 1.2 * t);
   for (int c = 0; c < 2; ++c) {
-    designShelf(toneBass[c], params[P_BASSFREQ], params[P_BASS], false, fs);
-    designPeak(toneLM[c], params[P_LMFREQ], params[P_LMGAIN], params[P_LMQ], fs);
-    designPeak(toneHM[c], clampF(params[P_HMFREQ]), params[P_HMGAIN], params[P_HMQ], fs);
-    designShelf(toneBright[c], clampF(params[P_BRIGHTFREQ]), params[P_BRIGHT], true, fs);
     // optional fixed voicing (off: the 0.1.0 balance was preferred by ear)
     designPeak(voiceBody[c], 520.0, tune("VBG", 0.0), 0.8, fs);
     designShelf(voiceAir[c], clampF(7000.0), tune("VAG", 0.0), true, fs);
@@ -1341,7 +1443,9 @@ void Piano::setParam(int id, float value) {
   if (params[id] == value) return;
   params[id] = value;
   if (id == P_ROOMTYPE || id == P_ROOMDECAY) designRoom();
-  if (id == P_BRIGHT || id == P_BASS || id == P_LID || id >= P_MICDIST) designTone();
+  if (id == P_LID || id == P_MICDIST) designTone();
+  if (id == P_BRIGHT || id == P_BASS || (id >= P_BASSFREQ && id <= P_TREBLEBELL && id != P_MICDIST))
+    eqMoving = true;   // glides there in smoothEq (no zipper noise)
   if (id == P_DECAY || id == P_DETUNE || id == P_WIDTH || id == P_TUNING ||
       id == P_STRETCH) {
     // these change the string design: re-design every key (silences them)
@@ -1635,6 +1739,7 @@ void Piano::process(float* outL, float* outR, int n) {
   pendingPedal = 0.f;
   const float pedalDecay = (float)pm::exp(-1.0 / (0.035 * fs));
   static const float pedW[4] = {0.8f, 0.35f, 0.1f, 0.0f};
+  smoothEq(n);
   // how strongly each action part answers the key hitting the keybed and
   // the key returning to rest (the return mostly moves the key stick)
   static const float relW[4] = {0.15f, 0.6f, 0.25f, 0.05f};
@@ -1783,6 +1888,11 @@ void Piano::process(float* outL, float* outR, int n) {
     }
 
     // --- room ---
+    // EQ on the instrument, before the room (the reverb follows it naturally)
+    for (int i = 0; i < 4; ++i) {
+      L = eqL[i].tick(L);
+      R = eqR[i].tick(R);
+    }
     float rin = roomHp.tick(0.5f * (L + R));
     {  // pre-delay
       preBuf[preIdx] = rin;
@@ -1847,8 +1957,8 @@ void Piano::process(float* outL, float* outR, int n) {
     // tone: bass, brightness and lid
     yl = micAir[0].tick(voiceAir[0].tick(voiceBody[0].tick(yl)));
     yr = micAir[1].tick(voiceAir[1].tick(voiceBody[1].tick(yr)));
-    yl = toneLid[0].tick(toneBright[0].tick(toneHM[0].tick(toneLM[0].tick(toneBass[0].tick(yl)))));
-    yr = toneLid[1].tick(toneBright[1].tick(toneHM[1].tick(toneLM[1].tick(toneBass[1].tick(yr)))));
+    yl = toneLid[0].tick(yl);
+    yr = toneLid[1].tick(yr);
     // gentle safety saturation above about -3 dBFS
     float ol = yl * g, orr = yr * g;
     ol = ol / (1.f + 0.25f * ol * ol);
