@@ -1,4 +1,4 @@
-# FYSISK PIANO 0.3.0 (ARTINOD)
+# FYSISK PIANO 0.4.0 (ARTINOD)
 
 Fysisk modellert flygel som instrument-plugin. Ingen samples: hver streng, hammer, demper, resonansbunnen, kassen og rommet
 regnes ut mens du spiller. AU og VST3 for Mac (Logic Pro er hovedvert), og Standalone for rask prøving.
@@ -8,7 +8,7 @@ regnes ut mens du spiller. AU og VST3 for Mac (Logic Pro er hovedvert), og Stand
 | | |
 |---|---|
 | Produktnavn | FYSISK PIANO (arbeidsnavn) |
-| Versjon | 0.3.0 |
+| Versjon | 0.4.0 |
 | AU | `aumu FyPn Artn` (instrument: MIDI inn, stereo ut) |
 | Bundle | `no.artinod.fysiskpiano` |
 | Produsent | ARTINOD (`Artn`) |
@@ -82,6 +82,16 @@ Første gang tar det omtrent et halvt sekund før lyden er klar. Da designes 230
 | NORMAL / INVERTED / OFF | Polaritet for sustain-pedalen (CC64). INVERTED er for pedaler som virker baklengs, altså gir sustain når de er sluppet. OFF ignorerer pedalen. Før pedalen har sendt noe, regnes den som ikke tråkket i begge retninger |
 | SUSTAIN HOLD | Holder sustain nede uten pedal. Kommer i tillegg til den ekte pedalen |
 | UNA CORDA | Venstrepedalen holdes nede. Den styres også av CC67 |
+
+## Endret i 0.4.0
+
+Kraftigere og lengre tone, særlig i diskanten. Dette er målt mot opptak av et ekte konsertflygel.
+
+- **Hammerslaget i diskanten er mykere.** Hammere, skaft og tangenter er lettere der oppe. Før var slaget 10–15 dB for sterkt i forhold til tonen.
+- **Den lange etterklangen er på plass i mellomleiet.** Et ekte flygel klinger ut i to trinn: først raskt, så en lang etterklang. C4 holder nå omtrent −30 dB etter 2–3 sekunder, som opptaket. Før falt den til −50 dB.
+- **Lengre klangtid i diskanten.**
+- **Styrken er jevnet på nytt over alle 88 tangentene.** Tonen måles nå uten hammerslaget. Den er jevn opp til C7 og faller bare 3 dB mot C8.
+- **Grunnkarakteren er den samme som før.** Ingen endringer i EQ, rom eller mikrofon.
 
 ## Endret i 0.3.0
 

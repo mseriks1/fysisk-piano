@@ -41,8 +41,8 @@ const Pt kStretch[] = {{21, -22}, {33, -9}, {45, -3}, {57, 0}, {69, 0},
 // (Prompt decay: the unison moving in phase, strongly coupled to the bridge.
 //  The long "aftersound" comes from detuning, the horizontal polarization
 //  and the internal losses, see designKey.)
-const Pt kT60[] = {{21, 15}, {36, 10.5}, {48, 5.5}, {60, 2.8}, {72, 3.2},
-                   {84, 5.0}, {96, 2.8}, {108, 1.2}};
+const Pt kT60[] = {{21, 15}, {36, 13}, {48, 6.0}, {60, 5.0}, {72, 5.0},
+                   {84, 5.5}, {96, 3.5}, {108, 1.8}};
 // Relative hammer strike position along the string.
 const Pt kBeta[] = {{21, 0.120}, {60, 0.122}, {84, 0.10}, {96, 0.08},
                     {108, 0.06}};
@@ -52,17 +52,17 @@ const Pt kBeta[] = {{21, 0.120}, {60, 0.122}, {84, 0.10}, {96, 0.08},
 // that is level up to F#6 and falls 6 dB towards C8. Re-measure with
 // tools/analysis when the board or string model changes.
 const float kVoiceDb[88] = {
-    0.3f, 0.9f, 1.1f, 1.9f, 2.1f, 2.5f, 2.6f, 2.7f,
-    2.6f, 1.7f, -1.9f, -1.1f, -0.7f, -0.3f, -0.6f, -0.3f,
-    -1.0f, -1.6f, -0.2f, 0.7f, -1.3f, -0.4f, -1.0f, 0.7f,
-    0.7f, -0.6f, -0.7f, 4.4f, 0.9f, -0.1f, 2.7f, 0.9f,
-    0.2f, 0.5f, -0.2f, 0.4f, 2.1f, 0.7f, -0.4f, 0.2f,
-    1.7f, 2.0f, 5.2f, 5.4f, 2.1f, 2.0f, 1.2f, -0.0f,
-    -0.4f, 0.1f, 1.2f, -0.1f, -1.2f, -7.5f, -6.1f, -5.9f,
-    -6.4f, -3.9f, -1.1f, -4.9f, -5.9f, 4.0f, 1.5f, 0.6f,
-    1.3f, 1.8f, 1.5f, -0.6f, 1.6f, 0.0f, 1.8f, 0.4f,
-    3.3f, 3.0f, 5.0f, 2.0f, -1.2f, -5.2f, -0.3f, -0.4f,
-    -0.9f, 3.3f, 5.9f, 14.0f, 14.0f, 7.8f, 14.0f, 9.6f,
+    1.4f, 2.0f, 2.0f, 2.8f, 3.0f, 3.5f, 3.5f, 3.6f,
+    3.5f, 2.6f, -1.0f, -0.1f, 0.2f, 0.7f, 0.6f, 0.7f,
+    -0.0f, -0.4f, 1.1f, 2.1f, 0.3f, 0.9f, 0.1f, 2.0f,
+    1.9f, 0.3f, 0.5f, 7.2f, 1.9f, 1.1f, 3.6f, 1.8f,
+    0.6f, 0.9f, 0.3f, 0.5f, 1.8f, 0.2f, -1.0f, -0.8f,
+    0.8f, 1.3f, 4.3f, 4.7f, 1.2f, 1.1f, 0.4f, -0.7f,
+    -0.9f, -0.5f, 0.7f, -0.6f, -1.4f, -7.7f, -6.2f, -5.9f,
+    -6.4f, -3.8f, -1.0f, -4.6f, -5.6f, 4.4f, 1.9f, 1.1f,
+    1.8f, 2.3f, 1.9f, -0.2f, 2.2f, 0.4f, 3.3f, 1.4f,
+    4.7f, 4.7f, 7.1f, 4.2f, 1.5f, -2.7f, 2.3f, 2.3f,
+    2.1f, 6.5f, 8.9f, 17.8f, 18.1f, 11.3f, 20.0f, 12.9f,
 };
 
 // Hammer mass (g), felt exponent, contact time at 2 m/s (ms).
@@ -556,7 +556,7 @@ void Piano::init(double sampleRate, const float* p) {
   noiseSeed = 12345u;
 
   dcxL = dcyL = dcxR = dcyR = 0.f;
-  outGain = 0.005f;
+  outGain = 0.0042f;
   symCoef = 1.0f / 40000.0f;
 }
 
@@ -840,8 +840,17 @@ void Piano::designKey(int k) {
     key.zone = (int)zpos;
     key.zoneW = (float)(zpos - key.zone);
     key.y0 = (float)y0;
-    key.yH = (float)(0.05 * Ytarget);
-    key.chi = 0.12f;
+    key.yH = (float)(tune("YH", 0.05) * Ytarget);
+    key.chi = (float)tune("CHI", 0.12);
+    // share of the blow that goes into the horizontal plane: it carries the
+    // long aftersound of the middle and treble (the bass has enough of it from
+    // its own slow decay, and more there is heard as beating)
+    {
+      double t = (midi - 52.0) / 8.0;
+      if (t < 0) t = 0;
+      if (t > 1) t = 1;
+      key.hFrac = (float)(0.15 + t * (tune("HFR", 0.3) - 0.15));
+    }
   }
 
   // Longitudinal string modes (harmonic, no stiffness): bass and mid only.
@@ -1302,6 +1311,12 @@ void Piano::noteOn(int midi, int velocity) {
   k.hammerSamples = 0;
   // action noise: grows faster than linearly with key speed
   float kn = (float)(v01 * v01 * (0.6 + 0.4 * v01));
+  // the treble hammers, shanks and keys are lighter: a softer thump
+  {
+    float lt = (float)((k.midi - 72) / 36.0);
+    if (lt < 0.f) lt = 0.f;
+    kn *= 1.f - (float)tune("KT", 0.5) * lt;
+  }
   pendingKnock += kn;
   pendingKnockTreble += kn * (float)((k.midi - 21) / 87.0);
   if (softDown) {
@@ -1532,7 +1547,7 @@ void Piano::processKey(Key& k, int n, float* bridgeOut) {
   const double eps = k.hAlpha / ddt;
   const float nlG = (float)tune("NLG", 0.5) * params[P_STRINGNL] * k.nlGain;
   const float lG = (float)tune("LG", 8.0) * params[P_STRINGNL] * k.lGain;
-  const float hFrac = 0.15f;  // hammer is never perfectly vertical
+  const float hFrac = k.hFrac;  // hammer is never perfectly vertical
   const bool horiz = k.struck;
   const float sumZ = k.sumZ;
   float peak = 0.f;

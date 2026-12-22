@@ -151,6 +151,7 @@ struct Key {
   float zoneW;
   // string nonlinearity (tension modulation -> phantom partials)
   float nlGain, nlHpX, nlHpY;
+  float hFrac;   // share of the hammer blow in the horizontal plane
   // this key's own bridge force last block (excluded from its sympathetic input)
   float prevFb[MAX_BLOCK];
 };
