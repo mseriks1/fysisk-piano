@@ -384,13 +384,15 @@ void Piano::init(double sampleRate) {
     for (int j = 0; j < ROOM_MAX; ++j) roomBuf[i][j] = 0.f;
     roomLpS[i] = 0.f;
     roomG[i] = (float)pm::exp(-LN1000 * len / (fs * 1.6));
-    double lfo = TWO_PI * (0.17 + 0.061 * i) / fs;
+    double lfo = TWO_PI * (0.05 + 0.017 * i) / fs;
     roomModCw[i] = (float)pm::cos(lfo);
     roomModSw[i] = (float)pm::sin(lfo);
     roomModC[i] = (float)pm::cos(1.7 * i);
     roomModS[i] = (float)pm::sin(1.7 * i);
   }
-  roomModDepth = (float)(0.0004 * fs);  // +-0.4 ms
+  // very slow and shallow: just enough to keep single room modes from
+  // ringing, far too little to be heard as pitch movement (< 0.2 cent)
+  roomModDepth = (float)(0.00005 * fs);
   roomLpA = (float)pm::exp(-TWO_PI * 5000.0 / fs);
   designHighpass(roomHp, 80.0, 0.7, fs);
 
@@ -1283,8 +1285,8 @@ void Piano::processKey(Key& k, int n, float* bridgeOut) {
   const double meff = k.mHead / (k.strikeCount > 0 ? k.strikeCount : 1);
   const double K2 = k.hK2 * params[P_HARDNESS] * k.feltScale;
   const double eps = k.hAlpha / ddt;
-  const float nlG = 1.5f * params[P_STRINGNL] * k.nlGain;
-  const float lG = (float)tune("LG", 15.0) * params[P_STRINGNL] * k.lGain;
+  const float nlG = (float)tune("NLG", 0.5) * params[P_STRINGNL] * k.nlGain;
+  const float lG = (float)tune("LG", 8.0) * params[P_STRINGNL] * k.lGain;
   const float hFrac = 0.15f;  // hammer is never perfectly vertical
   const bool horiz = k.struck;
   const float sumZ = k.sumZ;
