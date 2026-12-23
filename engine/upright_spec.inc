@@ -1,6 +1,11 @@
 // upright_spec.inc - everything that differs between the modelled pianos, as
 // data. Included by piano.cpp, after the grand's tables.
 
+// One wooden panel of the case: size and thickness (m), speed of sound in the
+// wood (m/s), loss factor, how strongly it is heard, where it sits (-1 left ..
+// 1 right) and how directly the action shakes it.
+struct Panel { double a, b, h, c, eta, gain, pos, knock; };
+
 struct Spec {
   // strings
   Tab B, stretch, t60, beta, nl, longRatio, detScale, plainD, woundL, woundT;
@@ -18,15 +23,15 @@ struct Spec {
   double plateA, plateB, plateDy, plateFc;
   double plateScale;   // Hz per unit of (m/a)^2 + (n/b)^2; 0 = top mode at 2.9 kHz
   double ribF;         // above this the waves are caught between the ribs; 0 = off
-  double eta0, eta1, lowBoost, modalGain;
-  double earLx, earLy, earRx, earRy;
-  double pathShared, pathDiff;   // path lengths to the two microphones (m)
-  double sharedHz;     // both microphones hear the same below this; 0 = off
+  double eta0, eta1, etaLow, modalGain;
+  double bodyHz, bodyLift;      // extra radiation of the large low modes (Hz, dB)
   double apronHz, apronGain;    // bass bridge cantilever; gain 1 = none
   double denseT1k, denseT6k, denseGain, denseHz;
   double boardHp, zoneHp;
   // case, action, reflections
-  double rimF[6], rimQ[6], rimG[6];
+  double rimF[6], rimQ[6], rimG[6];   // rim, frame and enclosed air
+  Panel panel[6];
+  double caseGain;
   double actF[4], actQ[4], actG[4];
   double knock, knockTrebleCut;
   float releaseNoise;
@@ -46,19 +51,25 @@ const Spec kGrand = {
     2.4,
     0.05, 0.12, 0.3,
     1.55, 1.15, 0.4, 52.0, 0.0, 0.0,
-    0.022, 8e-6, 2.0, 0.5,
-    0.68, 0.28, 0.30, 0.72, 0.0, 1.2, 0.0, 400.0, 1.0,
+    0.022, 8e-6, 0.03, 0.5,
+    250.0, 4.0, 400.0, 1.0,
     0.04, 0.02, 1.0, 300.0,
     150.0, 90.0,
     {78, 118, 161, 223, 297, 412}, {12, 14, 16, 15, 18, 20},
     {0.35, 0.3, 0.25, 0.2, 0.15, 0.12},
+    // lid, bent rim (two long sides, seen as strips), keybed, fallboard and
+    // key slip, floor beams
+    {{1.95, 1.40, 0.022, 3300, 0.045, 0.9, 0.2, 0.3}, {2.0, 0.32, 0.055, 3600, 0.035, 0.6, 0.5, 0.6},
+     {1.7, 0.32, 0.055, 3600, 0.035, 0.6, -0.5, 0.6}, {1.42, 0.42, 0.042, 3300, 0.05, 0.6, 0.0, 1.0},
+     {1.40, 0.24, 0.020, 3300, 0.05, 0.35, 0.0, 0.8}, {1.45, 0.50, 0.060, 3800, 0.04, 0.5, 0.0, 0.5}},
+    1.5,
     {92, 230, 530, 1350}, {4, 6, 7, 9}, {0.8, 0.45, 0.3, 0.2},
     70.0, 0.5, 1.0f,
     0.5, 0.15,
     {7.3, 11.1, 13.7, 17.9, 21.3, 26.9, 31.1, 37.7}, 0.3, 0.35,
     {3.1, 7.3, 11.9, 17.3}, {4.3, 8.9, 13.1, 15.7},
     {0.55, 0.4, 0.28, 0.2}, {0.5, 0.42, 0.3, 0.22}, 0.7,
-    520.0, 0.0, 7000.0, 0.0,
+    1500.0, -2.5, 6000.0, 3.0,
     0.0042};
 
 // --- Upright, 121 cm ----------------------------------------------------
@@ -97,17 +108,17 @@ const Pt uShankF[] = {{21, 400}, {60, 560}, {108, 950}};
 const Pt uDampT60[] = {{21, 0.95}, {40, 0.6}, {60, 0.36}, {87, 0.18}};
 
 const float uVoiceDb[88] = {
-    1.3f, 1.5f, 2.2f, 0.6f, 2.1f, 2.4f, 5.6f, 4.0f,
-    1.5f, 4.4f, 4.0f, 3.1f, -1.2f, 4.8f, 3.1f, 4.2f,
-    2.0f, -0.6f, 6.1f, 5.6f, 4.9f, 4.1f, 7.1f, 5.3f,
-    -0.3f, 4.8f, 5.9f, 7.3f, 4.6f, 8.5f, 9.3f, 9.0f,
-    -1.2f, -3.4f, -0.7f, -6.4f, -4.5f, -3.1f, -4.6f, -4.2f,
-    -6.6f, -1.2f, 1.7f, -0.6f, -2.3f, -4.4f, 0.3f, -4.1f,
-    -3.8f, -5.8f, -6.2f, -8.6f, -11.3f, -7.8f, -6.4f, -3.5f,
-    -3.1f, -1.2f, 0.6f, -1.3f, -6.4f, -3.7f, -7.3f, -9.8f,
-    -6.8f, -3.9f, -6.8f, -5.8f, -6.7f, -4.8f, -7.8f, -4.1f,
-    -10.4f, -9.8f, -5.8f, -4.1f, -5.3f, -5.9f, -2.7f, -5.8f,
-    -7.8f, -0.3f, -9.4f, 8.9f, 6.9f, -1.2f, 11.8f, 11.7f,
+    2.2f, 1.8f, 2.9f, 0.8f, 0.7f, 2.5f, 1.8f, 5.1f,
+    2.7f, 5.0f, 4.5f, 3.6f, -0.6f, 3.1f, 4.5f, 4.3f,
+    4.9f, 1.8f, 5.4f, 3.9f, 3.4f, 6.0f, 9.5f, 6.2f,
+    0.7f, 5.5f, 7.1f, 6.1f, 5.1f, 10.9f, 12.1f, 11.9f,
+    -1.9f, -0.0f, -0.3f, 0.1f, -1.3f, 0.0f, -2.4f, -4.8f,
+    -4.8f, 1.2f, 1.6f, 6.4f, 0.6f, -3.5f, -0.4f, 3.4f,
+    0.5f, -2.6f, 0.8f, -2.1f, -2.0f, -5.4f, -4.1f, -4.8f,
+    -0.7f, -1.8f, -3.1f, -2.8f, -0.6f, 0.6f, -2.5f, -8.3f,
+    -0.4f, 4.3f, -2.9f, -5.7f, 0.4f, -0.6f, -5.8f, 4.2f,
+    -2.2f, -7.0f, -5.1f, -4.3f, -5.6f, 2.2f, 1.4f, -2.8f,
+    2.1f, -0.4f, -0.3f, 9.0f, 1.1f, 2.6f, 18.2f, 11.1f,
 };
 
 const Spec kUpright = {
@@ -119,13 +130,18 @@ const Spec kUpright = {
     1.0,
     0.05, 0.12, 0.3,
     1.39, 0.91, 0.85, 80.0, 19.62, 1100.0,
-    0.018, 2e-6, 2.0, 0.7,
-    0.40, 0.66, 0.61, 0.62, 0.9, 0.3, 600.0, 220.0, 0.3,
+    0.018, 2e-6, 0.03, 0.7,
+    250.0, 3.0, 220.0, 0.3,
     0.035, 0.018, 0.8, 400.0,
     110.0, 70.0,
     // air in the case and its panels: width, lower and upper chamber
     {92, 118, 172, 236, 264, 343}, {9, 10, 11, 11, 12, 12},
     {0.35, 0.35, 0.3, 0.28, 0.25, 0.18},
+    // lower and upper front panel, the two sides, keybed, top lid
+    {{1.36, 0.60, 0.016, 3300, 0.045, 1.0, 0.0, 0.4}, {1.36, 0.42, 0.016, 3300, 0.045, 0.8, 0.0, 0.5},
+     {1.15, 0.45, 0.030, 3400, 0.04, 0.5, -0.8, 0.5}, {1.15, 0.45, 0.031, 3400, 0.04, 0.5, 0.8, 0.5},
+     {1.40, 0.34, 0.038, 3300, 0.05, 0.6, 0.0, 1.0}, {1.48, 0.33, 0.020, 3300, 0.045, 0.4, 0.0, 0.3}},
+    1.0,
     // the keybed is part of the case, so the action is heard through it
     {105, 245, 480, 1050}, {4, 7, 5, 5}, {0.4, 0.75, 0.5, 0.35},
     110.0, 0.2, 1.3f,
@@ -133,7 +149,7 @@ const Spec kUpright = {
     {3.1, 4.3, 5.3, 6.7, 7.9, 9.1, 10.3, 11.9}, 0.22, 0.4,
     {1.9, 4.7, 8.3, 12.1}, {2.6, 5.6, 7.4, 13.3},
     {0.45, 0.4, 0.28, 0.2}, {0.42, 0.42, 0.3, 0.2}, 0.6,
-    240.0, 3.0, 7000.0, 0.0,
-    0.0042};
+    240.0, 3.0, 6000.0, 2.0,
+    0.0047};
 
 inline const Spec& spec(int model) { return model == 1 ? kUpright : kGrand; }

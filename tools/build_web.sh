@@ -32,7 +32,6 @@ if sys.argv[1] == 'upright':
         ("{id:3,name:'Hammerhardhet'", "{id:33,name:'Filt (øvepedal)',min:0,max:1,step:.01,val:0},\n  {id:34,name:'Avstand til veggen',min:0,max:1,step:.01,val:.3},\n  {id:3,name:'Hammerhardhet'"),
         ("{id:8,name:'Rom',min:0,max:1,step:.01,val:.3}", "{id:8,name:'Rom',min:0,max:1,step:.01,val:.2}"),
         ("step:.01,val:.7,redesign:true}", "step:.01,val:.5,redesign:true}"),
-        ("(nær–fjern)',min:0,max:1,step:.01,val:.6}", "(nær–fjern)',min:0,max:1,step:.01,val:.5}"),
     ]:
         assert html.count(a) == 1, a
         html = html.replace(a, b)

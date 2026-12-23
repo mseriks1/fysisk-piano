@@ -56,17 +56,17 @@ const Pt kBeta[] = {{21, 0.120}, {60, 0.122}, {84, 0.10}, {96, 0.08},
 // that is level up to F#6 and falls 6 dB towards C8. Re-measure with
 // tools/analysis when the board or string model changes.
 const float kVoiceDb[88] = {
-    1.4f, 2.0f, 2.0f, 2.8f, 3.0f, 3.5f, 3.5f, 3.6f,
-    3.5f, 2.6f, -1.0f, -0.1f, 0.2f, 0.7f, 0.6f, 0.7f,
-    -0.0f, -0.4f, 1.1f, 2.1f, 0.3f, 0.9f, 0.1f, 2.0f,
-    1.9f, 0.3f, 0.5f, 7.2f, 1.9f, 1.1f, 3.6f, 1.8f,
-    0.6f, 0.9f, 0.3f, 0.5f, 1.8f, 0.2f, -1.0f, -0.8f,
-    0.8f, 1.3f, 4.3f, 4.7f, 1.2f, 1.1f, 0.4f, -0.7f,
-    -0.9f, -0.5f, 0.7f, -0.6f, -1.4f, -7.7f, -6.2f, -5.9f,
-    -6.4f, -3.8f, -1.0f, -4.6f, -5.6f, 4.4f, 1.9f, 1.1f,
-    1.8f, 2.3f, 1.9f, -0.2f, 2.2f, 0.4f, 3.3f, 1.4f,
-    4.7f, 4.7f, 7.1f, 4.2f, 1.5f, -2.7f, 2.3f, 2.3f,
-    2.1f, 6.5f, 8.9f, 17.8f, 18.1f, 11.3f, 20.0f, 12.9f,
+    2.1f, 2.3f, 1.3f, 1.3f, 2.3f, 3.1f, 2.6f, 2.3f,
+    2.2f, 2.7f, -0.8f, 0.2f, 1.5f, 0.7f, 1.1f, 3.0f,
+    0.6f, 0.9f, 1.5f, 3.7f, 3.5f, 3.8f, 2.0f, 3.9f,
+    4.3f, 0.9f, 1.5f, 9.5f, 3.4f, 3.0f, 3.9f, 4.2f,
+    2.9f, 4.8f, 5.5f, 6.2f, 3.4f, 0.8f, 1.5f, 4.5f,
+    4.6f, 6.1f, 4.2f, 2.8f, 1.0f, 5.0f, 6.4f, 3.7f,
+    -0.1f, -1.4f, 0.0f, -0.7f, -3.0f, -5.5f, -4.8f, -4.9f,
+    -3.4f, 3.7f, 4.4f, 1.8f, -1.3f, 13.9f, 3.6f, 6.8f,
+    10.1f, 9.8f, 6.6f, 4.5f, 4.4f, 5.2f, 3.0f, 7.1f,
+    7.3f, 9.3f, 5.9f, 4.7f, 3.6f, 1.4f, 4.1f, 5.7f,
+    12.6f, 5.5f, 3.6f, 12.6f, 10.8f, 14.4f, 19.5f, 12.8f,
 };
 
 // Hammer mass (g), felt exponent, contact time at 2 m/s (ms).
@@ -364,7 +364,7 @@ void Piano::init(double sampleRate, const float* p, Model mdl) {
   params[P_LID] = 1.0f;
   params[P_TUNING] = 440.0f;
   params[P_STRETCH] = 1.0f;
-  params[P_MICDIST] = 0.6f;
+  params[P_MICDIST] = 0.7f;
   params[P_BASSFREQ] = 120.0f;
   params[P_LMGAIN] = 0.0f;
   params[P_LMFREQ] = 400.0f;
@@ -380,9 +380,9 @@ void Piano::init(double sampleRate, const float* p, Model mdl) {
   params[P_TREBLEBELL] = 0.0f;
   params[P_FELT] = 0.0f;
   params[P_WALL] = 0.3f;
+  params[P_CASE] = 1.0f;
   if (model == UPRIGHT) {
     params[P_WIDTH] = 0.5f;
-    params[P_MICDIST] = 0.5f;
     params[P_ROOM] = 0.2f;
   }
   if (p)
@@ -409,14 +409,7 @@ void Piano::init(double sampleRate, const float* p, Model mdl) {
     designHighpass(hpZone[z], tune("HPZ", S.zoneHp), 0.6, fs);
     for (int t = 0; t < MAX_BLOCK; ++t) zoneF[z][t] = 0.f;
   }
-  // Rim / case: a few low, well damped modes of the hardwood rim and frame,
-  // driven by the edge of the soundboard.
-  {
-    for (int i = 0; i < 6; ++i) {
-      designBandpass(rim[i], S.rimF[i], S.rimQ[i], fs);
-      rimG[i] = (float)S.rimG[i];
-    }
-  }
+  designCase();
   // Action wood: keybed, key stick, action rail and hammer shank, excited
   // by the key hitting the keybed and the hammer flying off the jack.
   {
@@ -540,7 +533,7 @@ void Piano::init(double sampleRate, const float* p, Model mdl) {
   }
   eqMoving = false;
   designTone();
-  designHighpass(roomHp, 80.0, 0.7, fs);
+  designHighpass(roomHp, 50.0, 0.7, fs);
 
   // Action noises: key bed thump, hammer/shank knock, felt click, damper
   designBandpass(knockLow, 95.0, 2.5, fs);
@@ -562,6 +555,9 @@ void Piano::init(double sampleRate, const float* p, Model mdl) {
   knockNoiseEnv = releaseNoiseEnv = 0.f;
   noiseSeed = 12345u;
 
+  sideHp = longHp = longHp2 = 0.f;
+  longHpC = (float)(1.0 - pm::exp(-TWO_PI * 150.0 / fs));
+  sideHpC = (float)(1.0 - pm::exp(-TWO_PI * 600.0 / fs));
   dcxL = dcyL = dcxR = dcyR = 0.f;
   outGain = (float)tune("OG", S.outGain);
   actMixG = (float)tune("AM", S.actMix);
@@ -616,121 +612,256 @@ void Piano::designPlate() {
   const double fc = S.plateFc;            // crown / rim stiffening
   if (S.ribF > 0) thinAboveRibs(cf, cm, cn, nc, S.plateScale, S.ribF);
   const double scale = S.plateScale > 0 ? S.plateScale : 2900.0 / cf[SB_MODES - 1];
-  // listening points over the board (bass side / treble side)
-  const double lx = S.earLx, ly = S.earLy, rx = S.earRx, ry = S.earRy;
-  double norm = 0.0;
+  const double PI = 3.14159265358979;
   for (int i = 0; i < SB_MODES; ++i) {
     double fp = scale * cf[i];
     double f = pm::sqrt(fc * fc + fp * fp);
     if (f > 0.45 * fs) f = 0.45 * fs;
-    double eta = (S.eta0 + S.eta1 * f) * tune("ETA", 1.3);
+    // the large low modes also lose energy to the air and into the case
+    double eta = (S.eta0 + S.eta1 * f) * tune("ETA", 1.3) +
+                 tune("ETL", S.etaLow) / (1.0 + f * f / (180.0 * 180.0));
     plateF[i] = f;
     plateQ[i] = 1.0 / eta;
     plateM[i] = cm[i];
     plateN[i] = cn[i];
     designBandpass(modes[i], f, plateQ[i], fs);
-    // radiation: odd-odd modes move net air below coincidence; above it
-    // (~1.5 kHz for a soundboard) every mode radiates
-    bool mo = cm[i] & 1, no = cn[i] & 1;
-    double w = (mo && no) ? 1.0 : (mo || no) ? 0.35 : 0.15;
-    double fco = 1500.0;
-    w = w + (1.0 - w) * f * f / (f * f + fco * fco);
-    w /= pm::sqrt((double)(cm[i] * cn[i]));
-    w = w < 0.08 ? 0.08 : w;
-    // the low modes are the large, heavy board motions that give the body
-    // of the tone; calibrated against the spectra of a real grand
-    w *= 1.0 + tune("LB", S.lowBoost) * 600.0 * 600.0 / (f * f + 600.0 * 600.0);
-    const double PI = 3.14159265358979;
-    double pl = pm::sin(cm[i] * PI * lx) * pm::sin(cn[i] * PI * ly);
-    double pr = pm::sin(cm[i] * PI * rx) * pm::sin(cn[i] * PI * ry);
-    if (S.sharedHz > 0) {
-      // Below a few hundred Hz the wavelength is much longer than the
-      // distance between the two listening points: both hear the same thing.
-      double pc = pm::sin(cm[i] * PI * 0.5 * (lx + rx) * 0.94) * pm::sin(cn[i] * PI * ly);
-      double c = 0.5 + 0.5 / (1.0 + f * f / (S.sharedHz * S.sharedHz));
-      pl = c * pc + (1.0 - c) * pl;
-      pr = c * pc + (1.0 - c) * pr;
-    }
-    modeWL[i] = (float)(w * pl);
-    modeWR[i] = (float)(w * pr);
-    norm += w * w;
+    double w = TWO_PI * f / fs;
+    modeCw[i] = (float)pm::cos(w);
+    modeInvSw[i] = (float)(1.0 / pm::sin(w));
+    modePrev[i] = 0.f;
     for (int z = 0; z < ZONES; ++z) {
       double mid = 21.0 + 87.0 * (z + 0.5) / ZONES, x, y;
       bridgePoint(mid, x, y);
       modePhi[z][i] = (float)(pm::sin(cm[i] * PI * x) * pm::sin(cn[i] * PI * y));
     }
   }
-  (void)norm;
-  // Equalize: scale the modes so the board's average power response (over
-  // a third of an octave, averaged over the bridge zones and both listening
-  // points) is flat. The board then colours the string sound irregularly,
-  // mode by mode, and adds its ring, without tilting the overall balance,
-  // which was calibrated against a real grand.
-  {
-    static double c[SB_MODES], P[SB_MODES];
-    double phi2[SB_MODES];
-    for (int i = 0; i < SB_MODES; ++i) {
-      double a = 0;
-      for (int z = 0; z < ZONES; ++z) a += modePhi[z][i] * modePhi[z][i];
-      phi2[i] = a / ZONES;
-      c[i] = 1.0;
+  modalNorm = (float)tune("PG", S.modalGain);
+  solveRadiation();
+  designListener();
+}
+
+double listenMetres(double v) {
+  if (!(v > 0.0)) v = 0.0;
+  if (v > 1.0) v = 1.0;
+  return 0.35 * pm::pow(4.0 / 0.35, v);
+}
+
+// What a listener hears of each soundboard mode. The board is divided into
+// small patches; each one sends a spherical wave to both ears, directly and
+// by way of the lid and the floor (the listener's mirror image in them). The
+// sum (Rayleigh integral) gives each mode's strength and phase at each ear.
+// Long waves come out nearly equal at both ears, short ones do not.
+void Piano::solveRadiation() {
+  const Spec& S = spec(model);
+  const double PI = 3.14159265358979, a = S.plateA, b = S.plateB;
+  const int NX = 26, NY = 18, PATHS = 3;
+  static double c[SB_MODES], P[SB_MODES], phi2[SB_MODES];
+  for (int i = 0; i < SB_MODES; ++i) {
+    double e = 0;
+    for (int z = 0; z < ZONES; ++z) e += modePhi[z][i] * modePhi[z][i];
+    phi2[i] = e / ZONES;
+  }
+  for (int d = 0; d < DIST_N; ++d) {
+    const double dist = listenMetres((double)d / (DIST_N - 1));
+    // the pair of ears (or microphones), a little wider apart than a head
+    const double half = 0.5 * tune("EAR", 0.5);
+    struct Ear { double x[PATHS], y[PATHS], z[PATHS]; } ear[2];
+    for (int e = 0; e < 2; ++e) {
+      double side = e ? half : -half, x, y, z;
+      Ear& E = ear[e];
+      if (model == UPRIGHT) {
+        // In front of a standing board: x to the right, y up from the lower
+        // edge (0.2 m above the floor), z out into the room.
+        double up = dist < 1.0 ? 0.5 * dist : 0.5;
+        // a little off centre: exactly in the middle every other mode would be
+        // in perfect antiphase between the ears
+        x = 0.5 * a + (dist < 1.4 ? 0.25 * dist : 0.35) + side;
+        y = 0.5 * b + up;
+        z = pm::sqrt(dist * dist - up * up);
+        E.x[1] = x; E.y[1] = -0.4 - y; E.z[1] = z;                // floor
+        E.x[2] = x; E.y[2] = y; E.z[2] = -(z + 2.0 * 0.25);       // back, off the wall
+      } else {
+        // Beside the open lid, towards the keyboard: z up from the board.
+        double up = 0.95 * dist < 0.5 ? 0.95 * dist : 0.5;
+        double out = pm::sqrt(dist * dist - up * up) * 0.70710678;
+        x = 0.5 * a - out - side * 0.70710678;
+        y = 0.5 * b + out - side * 0.70710678;
+        z = up;
+        // lid, hinged at the bass side and open about 37 degrees
+        double nx = 0.6018, nz = 0.7986;
+        double h = (x - (a + 0.05)) * nx + (z - 0.2) * nz;
+        E.x[1] = x - 2 * h * nx; E.y[1] = y; E.z[1] = z - 2 * h * nz;
+        E.x[2] = x; E.y[2] = y; E.z[2] = -(1.4 + z);              // underside, off the floor
+      }
+      E.x[0] = x; E.y[0] = y; E.z[0] = z;
     }
-    for (int it = 0; it < 4; ++it) {
-      for (int i = 0; i < SB_MODES; ++i) {
-        double acc = 0;
-        for (int sIdx = -4; sIdx <= 4; ++sIdx) {
-          double f = plateF[i] * pm::pow(2.0, sIdx / 24.0);
-          for (int j = 0; j < SB_MODES; ++j) {
-            double r = f / plateF[j] - plateF[j] / f;
-            double h2 = 1.0 / (1.0 + plateQ[j] * plateQ[j] * r * r);
-            double wl = modeWL[j], wr = modeWR[j];
-            acc += c[j] * c[j] * phi2[j] * 0.5 * (wl * wl + wr * wr) * h2;
+    for (int i = 0; i < SB_MODES; ++i) {
+      const double f = plateF[i], k = TWO_PI * f / 343.0;
+      double g[PATHS];
+      g[0] = 1.0;
+      if (model == UPRIGHT) {
+        g[1] = 0.7;
+        g[2] = -0.35;   // the back moves the other way
+      } else {
+        g[1] = 0.85 * f / (f + 200.0);   // a lid is too small for the longest waves
+        g[2] = -0.35;
+      }
+      for (int e = 0; e < 2; ++e) {
+        double re = 0, im = 0;
+        for (int ix = 0; ix < NX; ++ix) {
+          double u = (ix + 0.5) / NX, sx = pm::sin(plateM[i] * PI * u);
+          for (int iy = 0; iy < NY; ++iy) {
+            double v = (iy + 0.5) / NY, s = sx * pm::sin(plateN[i] * PI * v);
+            for (int q = 0; q < PATHS; ++q) {
+              double dx = ear[e].x[q] - u * a, dy = ear[e].y[q] - v * b, dz = ear[e].z[q];
+              double r = pm::sqrt(dx * dx + dy * dy + dz * dz);
+              double w = g[q] * s / r, th = k * (r - dist);
+              re += w * pm::cos(th);
+              im += w * pm::sin(th);
+            }
           }
         }
-        P[i] = acc / 9.0;
+        radTab[d][2 * e][i] = (float)(re / (NX * NY));
+        radTab[d][2 * e + 1][i] = (float)(im / (NX * NY));
       }
-      for (int i = 0; i < SB_MODES; ++i) c[i] /= pm::sqrt(P[i] + 1e-12);
+    }
+    // The long waves also reach both ears off every wall, so there the
+    // difference between them is smaller still.
+    for (int i = 0; i < SB_MODES; ++i) {
+      double f2 = plateF[i] * plateF[i], s = f2 / (f2 + 220.0 * 220.0);
+      for (int q = 0; q < 2; ++q) {
+        double m = 0.5 * (radTab[d][q][i] + radTab[d][q + 2][i]);
+        double df = 0.5 * s * (radTab[d][q][i] - radTab[d][q + 2][i]);
+        radTab[d][q][i] = (float)(m + df);
+        radTab[d][q + 2][i] = (float)(m - df);
+      }
+    }
+    // A point can sit exactly on a node of a mode, but a listener never hears
+    // a note in one ear only: the room and the head fill in. Keep the two
+    // ears within about 4 dB of each other for every mode.
+    for (int i = 0; i < SB_MODES; ++i) {
+      double m[2];
+      for (int e = 0; e < 2; ++e)
+        m[e] = pm::sqrt((double)radTab[d][2 * e][i] * radTab[d][2 * e][i] +
+                        (double)radTab[d][2 * e + 1][i] * radTab[d][2 * e + 1][i]) + 1e-9;
+      const int lo = m[0] < m[1] ? 0 : 1;
+      if (m[lo] < 0.62 * m[1 - lo]) {
+        const float g = (float)(0.62 * m[1 - lo] / m[lo]);
+        radTab[d][2 * lo][i] *= g;
+        radTab[d][2 * lo + 1][i] *= g;
+      }
+    }
+    // Equalize: scale the modes so the average power response (over a third
+    // of an octave, the bridge zones and both ears) follows a smooth curve.
+    // The board then colours the string sound irregularly, mode by mode, and
+    // adds its ring; the overall balance is set by the curve alone, which is
+    // fitted to pianos recorded out in the room.
+    auto pow4 = [&](int j) {
+      double s = 0;
+      for (int q = 0; q < 4; ++q) s += (double)radTab[d][q][j] * radTab[d][q][j];
+      return 0.5 * s;
+    };
+    for (int i = 0; i < SB_MODES; ++i) {
+      c[i] = 1.0;
+      P[i] = pow4(i) * phi2[i];
+    }
+    static double w2[SB_MODES], acc[SB_MODES];
+    for (int i = 0; i < SB_MODES; ++i) w2[i] = P[i];
+    for (int it = 0; it < 4; ++it) {
+      for (int i = 0; i < SB_MODES; ++i) {
+        acc[i] = 0;
+        for (int sIdx = -2; sIdx <= 2; ++sIdx) {
+          double f = plateF[i] * (1.0 + sIdx * 0.058);
+          for (int j = 0; j < SB_MODES; ++j) {
+            double r = f / plateF[j] - plateF[j] / f;
+            acc[i] += c[j] * c[j] * w2[j] / (1.0 + plateQ[j] * plateQ[j] * r * r);
+          }
+        }
+        acc[i] /= 5.0;
+      }
+      for (int i = 0; i < SB_MODES; ++i) c[i] /= pm::sqrt(acc[i] + 1e-14);
     }
     // isolated modes must not be blown up into whistles: limit the
     // correction relative to the typical one
-    {
-      static double srt[SB_MODES];
-      for (int i = 0; i < SB_MODES; ++i) srt[i] = c[i];
-      for (int i = 1; i < SB_MODES; ++i) {
-        double v = srt[i]; int j = i - 1;
-        while (j >= 0 && srt[j] > v) { srt[j + 1] = srt[j]; --j; }
-        srt[j + 1] = v;
+    for (int i = 0; i < SB_MODES; ++i) P[i] = c[i];
+    for (int i = 1; i < SB_MODES; ++i) {
+      double v = P[i]; int j = i - 1;
+      while (j >= 0 && P[j] > v) { P[j + 1] = P[j]; --j; }
+      P[j + 1] = v;
+    }
+    const double cap = tune("CCAP", 2.0) * P[SB_MODES / 2];
+    for (int i = 0; i < SB_MODES; ++i) {
+      double g = c[i] > cap ? cap : c[i], f = plateF[i];
+      // body: the board moves most air in its large low modes
+      double lo = 1.0 / (1.0 + pm::pow(f / tune("BDF", S.bodyHz), 2.0));
+      g *= pm::pow(10.0, tune("BDG", S.bodyLift) * lo / 20.0);
+      for (int q = 0; q < 4; ++q) radTab[d][q][i] = (float)(radTab[d][q][i] * g);
+    }
+  }
+}
+
+// Blends the solved distances for the current one. The width control widens
+// or narrows the difference between the ears.
+void Piano::designListener() {
+  double v = params[P_MICDIST];
+  if (!(v > 0.0)) v = 0.0;
+  if (v > 1.0) v = 1.0;
+  double p = v * (DIST_N - 1);
+  int d = (int)p;
+  if (d > DIST_N - 2) d = DIST_N - 2;
+  const float t = (float)(p - d);
+  const float w = 0.7f * params[P_WIDTH] / (model == UPRIGHT ? 0.5f : 0.7f);
+  for (int i = 0; i < SB_MODES; ++i) {
+    float x[4];
+    for (int q = 0; q < 4; ++q) x[q] = radTab[d][q][i] + t * (radTab[d + 1][q][i] - radTab[d][q][i]);
+    float mA = 0.5f * (x[0] + x[2]), sA = 0.5f * w * (x[0] - x[2]);
+    float mB = 0.5f * (x[1] + x[3]), sB = 0.5f * w * (x[1] - x[3]);
+    modeAL[i] = mA + sA; modeAR[i] = mA - sA;
+    modeBL[i] = mB + sB; modeBR[i] = mB - sB;
+  }
+}
+
+// The case: every panel is a wooden plate with its own bending modes,
+//   f = (pi/2) c h / sqrt(12) ((m/a)^2 + (n/b)^2),
+// set in motion by the board pushing on its frame and by the action. Added
+// to them is the air inside the case. Together they fill in between the
+// board's own low modes, which are few and far apart.
+void Piano::designCase() {
+  const Spec& S = spec(model);
+  const double PI = 3.14159265358979;
+  static double f[CASE_MODES], eta[CASE_MODES], g[CASE_MODES], pos[CASE_MODES], kn[CASE_MODES];
+  int n = 0;
+  for (int i = 0; i < 6; ++i) {
+    f[n] = S.rimF[i]; eta[n] = 1.0 / S.rimQ[i]; g[n] = S.rimG[i] * 2.0; pos[n] = 0.0; kn[n] = 0.6;
+    ++n;
+  }
+  for (int p = 0; p < 6; ++p) {
+    const Panel& q = S.panel[p];
+    int taken = 0;
+    for (int s = 2; s < 14 && taken < 5; ++s)       // the five largest motions of each
+      for (int nn = 1; nn < s && taken < 5; ++nn) {
+        int mm = s - nn;
+        double fr = 0.5 * PI * q.c * q.h / pm::sqrt(12.0) *
+                    ((double)mm * mm / (q.a * q.a) + (double)nn * nn / (q.b * q.b));
+        if (fr < 55.0 || fr > 1100.0) continue;
+        f[n] = fr;
+        eta[n] = q.eta;
+        g[n] = q.gain * ((mm & 1) && (nn & 1) ? 1.0 : 0.6) / pm::sqrt((double)(mm * nn));
+        if ((mm + nn) & 1) g[n] = -g[n];
+        pos[n] = q.pos;
+        kn[n] = q.knock;
+        ++taken; ++n;
       }
-      double cap = tune("CCAP", 2.0) * srt[SB_MODES / 2];
-      for (int i = 0; i < SB_MODES; ++i) if (c[i] > cap) c[i] = cap;
-    }
-    for (int i = 0; i < SB_MODES; ++i) {
-      modeWL[i] = (float)(modeWL[i] * c[i]);
-      modeWR[i] = (float)(modeWR[i] * c[i]);
-    }
+    while (taken < 5) { f[n] = 100.0; eta[n] = 1.0; g[n] = 0.0; pos[n] = 0.0; kn[n] = 0.0; ++taken; ++n; }
   }
-  // Each microphone hears each mode with a phase set by the path length
-  // from where that mode radiates most (up to ~1.2 m difference). At low
-  // frequencies this is nearly in phase; higher up it decorrelates the two
-  // channels, as with a real pair of microphones over a grand.
-  {
-    unsigned seed = 0xB5297A4Du;
-    for (int i = 0; i < SB_MODES; ++i) {
-      double shared = S.pathShared > 0 ? S.pathShared * rnd(seed) : 0.0;
-      double dl = shared + S.pathDiff * rnd(seed), dr = shared + S.pathDiff * rnd(seed);
-      double thL = TWO_PI * plateF[i] * dl / 343.0;
-      double thR = TWO_PI * plateF[i] * dr / 343.0;
-      modeAL[i] = (float)(modeWL[i] * pm::cos(thL));
-      modeBL[i] = (float)(modeWL[i] * pm::sin(thL));
-      modeAR[i] = (float)(modeWR[i] * pm::cos(thR));
-      modeBR[i] = (float)(modeWR[i] * pm::sin(thR));
-      double w = TWO_PI * plateF[i] / fs;
-      modeCw[i] = (float)pm::cos(w);
-      modeInvSw[i] = (float)(1.0 / pm::sin(w));
-      modePrev[i] = 0.f;
-    }
+  for (int i = 0; i < CASE_MODES; ++i) {
+    designBandpass(caseBq[i], f[i], 1.0 / eta[i], fs);
+    // to one side of the listener, but only the short waves show it
+    double s = pos[i] * f[i] / (f[i] + 500.0);
+    caseL[i] = (float)(g[i] * (1.0 - s));
+    caseR[i] = (float)(g[i] * (1.0 + s));
+    caseKnock[i] = (float)kn[i];
   }
-  modalNorm = (float)tune("PG", S.modalGain);
 }
 
 // Position of a key's string on the bridge, in plate coordinates 0..1.
@@ -1515,14 +1646,14 @@ void Piano::designTone() {
   double md = params[P_MICDIST];
   if (md < 0.0) md = 0.0;
   if (md > 1.0) md = 1.0;
-  // 0.6 (the default) is the reference sound: nothing changed
-  const double t = md - 0.6;
-  micDirect = (float)(t < 0.0 ? directGain + (-t / 0.6) * (0.35 - directGain) : directGain);
+  // 0.7 (the default, about 2 m) is the reference sound
+  const double t = md - 0.7;
+  micDirect = (float)(t < 0.0 ? directGain + (-t / 0.7) * (0.35 - directGain) : directGain * (1.0 - 2.0 * t));
   micEr = (float)(1.0 + 1.5 * t);
   micCase = (float)(1.0 + 1.2 * t);
   for (int c = 0; c < 2; ++c) {
     // optional fixed voicing (off: the 0.1.0 balance was preferred by ear)
-    designPeak(voiceBody[c], S.bodyF, tune("VBG", S.bodyDb), 0.8, fs);
+    designPeak(voiceBody[c], tune("VBF", S.bodyF), tune("VBG", S.bodyDb), 0.7, fs);
     designShelf(voiceAir[c], clampF(S.airF), tune("VAG", S.airDb), true, fs);
     designShelf(micAir[c], clampF(5000.0), -6.0 * t, true, fs);
     // a closed lid shadows the treble and the upper mids
@@ -1537,6 +1668,7 @@ void Piano::setParam(int id, float value) {
   if (id < 0 || id >= P_NUM) return;
   if (params[id] == value) return;
   params[id] = value;
+  if (id == P_MICDIST) designListener();
   if (id == P_ROOMTYPE || id == P_ROOMDECAY) designRoom();
   if (id == P_LID || id == P_MICDIST || id == P_WALL) designTone();
   if (id == P_BRIGHT || id == P_BASS || (id >= P_BASSFREQ && id <= P_TREBLEBELL && id != P_MICDIST))
@@ -1808,7 +1940,11 @@ void Piano::process(float* outL, float* outR, int n) {
   for (int t = n; t < MAX_BLOCK; ++t) globalPrev[t] = 0.f;
 
   const float sb = params[P_SOUNDBOARD];
-  const float roomMix = params[P_ROOM];
+  // further away the room takes up more of what is heard
+  const float md = params[P_MICDIST];
+  const float roomMix = params[P_ROOM] * (0.4f + 0.86f * (md < 0.f ? 0.f : md > 1.f ? 1.f : md));
+  const float caseAmt = params[P_CASE] * (float)tune("CG", spec(model).caseGain);
+  const float knockCase = (float)tune("CK", 0.5);
   const float hn = params[P_HAMMERNOISE];
   const float g = outGain * params[P_VOLUME];
   const float inv8 = 0.35355339f;  // 1/sqrt(8)
@@ -1904,10 +2040,15 @@ void Piano::process(float* outL, float* outR, int n) {
     mL *= modalNorm;
     mR *= modalNorm;
     {
-      float rIn = 0.5f * (mL + mR), rOut = 0.f;
-      for (int i = 0; i < 6; ++i) rOut += rimG[i] * rim[i].tick(rIn);
-      mL += rOut;
-      mR += rOut;
+      // the case, driven by the board at its edge and by the action
+      float board = 0.5f * (mL + mR), wl = 0.f, wr = 0.f;
+      for (int i = 0; i < CASE_MODES; ++i) {
+        float y = caseBq[i].tick(board + caseKnock[i] * knockCase * action);
+        wl += caseL[i] * y;
+        wr += caseR[i] * y;
+      }
+      mL += caseAmt * wl;
+      mR += caseAmt * wr;
     }
 
     // --- case / rim diffusion ---
@@ -1965,8 +2106,13 @@ void Piano::process(float* outL, float* outR, int n) {
         bL += ((0x3C96u >> i) & 1u) ? bo[i] : -bo[i];
         bR += ((0x5AA5u >> i) & 1u) ? bo[i] : -bo[i];
       }
-      bL *= bhfGain;
-      bR *= bhfGain;
+      // Two ears half a metre apart hear the same long waves: what differs
+      // between them starts at a few hundred Hz.
+      float mid = 0.5f * bhfGain * (bL + bR), side = 0.5f * bhfGain * (bL - bR);
+      sideHp += sideHpC * (side - sideHp);
+      side = 0.7f * (side - sideHp);
+      bL = mid + side;
+      bR = mid - side;
     }
 
     // radiated board (plate modes + dense part) + case; the strings
@@ -2006,6 +2152,18 @@ void Piano::process(float* outL, float* outR, int n) {
         L -= wallG * (wallLpL - wallHpL);
         R -= wallG * (wallLpR - wallHpR);
       }
+    }
+
+    {
+      // the same holds for the reflections: below about 200 Hz both ears are
+      // well within one wavelength, so the bass stays in phase
+      float mid = 0.5f * (L + R), side = 0.5f * (L - R);
+      longHp += longHpC * (side - longHp);
+      side -= longHp;
+      longHp2 += longHpC * (side - longHp2);
+      side -= longHp2;
+      L = mid + side;
+      R = mid - side;
     }
 
     // --- room ---
@@ -2082,6 +2240,9 @@ void Piano::process(float* outL, float* outR, int n) {
     yr = toneLid[1].tick(yr);
     // gentle safety saturation above about -3 dBFS
     float ol = yl * g, orr = yr * g;
+    // (the curve tops out at 1.0 for an input of 2: hold it there)
+    ol = ol > 2.f ? 2.f : ol < -2.f ? -2.f : ol;
+    orr = orr > 2.f ? 2.f : orr < -2.f ? -2.f : orr;
     ol = ol / (1.f + 0.25f * ol * ol);
     orr = orr / (1.f + 0.25f * orr * orr);
     outL[t] = ol;

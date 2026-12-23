@@ -213,13 +213,15 @@ PianoEditor::PianoEditor (PianoProcessor& p)
     addKnob (ParamID::tuning, "TUNING A4", "Concert pitch (A4 in Hz). Rebuilds the strings.", fpc::steel);
     addKnob (ParamID::stretch, "STRETCH", "Stretch tuning: how much the bass is tuned flat and the treble sharp, as a piano tuner does. "
              "0 = equal temperament, 1 = normal concert tuning. Rebuilds the strings.", fpc::steel);
-    addKnob (ParamID::soundboard, "BOARD", "How much of the sound comes from the soundboard and case (vs. the strings alone).", fpc::wood);
+    addKnob (ParamID::soundboard, "BOARD", "How much of the sound comes from the soundboard (vs. the strings alone).", fpc::wood);
+    addKnob (ParamID::woodCase, "CASE", isUpright ? "The wood around the soundboard: front panels, sides, keybed and lid singing along, and the air inside. More = more body."
+                                                  : "The wood around the soundboard: lid, rim, keybed and beams singing along. More = more body.", fpc::wood);
     addKnob (ParamID::sympathetic, "RESONANCE", "Sympathetic resonance: undamped strings ringing along (most with the sustain pedal down).",
              fpc::wood);
     addKnob (ParamID::lid, "LID", isUpright ? "Top lid and front panel. Closed = softer, darker treble." : "Lid opening. Closed = softer, darker treble.", fpc::wood);
     addKnob (ParamID::width, "WIDTH", "Stereo width of the keyboard (bass left, treble right). Rebuilds the strings.", fpc::wood);
-    addKnob (ParamID::micDist, "MIC", "Microphone distance. Close = direct, clear and present (the strings and hammers up close). "
-             "Far = more lid and floor reflections and case sound, softer air band.", fpc::wood);
+    addKnob (ParamID::micDist, "DISTANCE", "How far from the piano you are listening. Near = right over the strings, direct and detailed. "
+             "Further out = the whole instrument with the lid, floor and case, and more of the room.", fpc::wood);
 #if FYSISK_UPRIGHT
     addKnob (ParamID::wall, "WALL", "Distance to the wall behind the piano (5-120 cm). The back of the soundboard radiates towards the wall, "
              "and the reflection colours the sound.", fpc::wood);
@@ -246,10 +248,10 @@ PianoEditor::PianoEditor (PianoProcessor& p)
     sections = {
         { "HAMMER & ACTION", fpc::accent, {}, 0, 4 + u },
         { "STRINGS", fpc::steel, {}, 4 + u, 9 + u },
-        { "BODY & MIC", fpc::wood, {}, 9 + u, 14 + 2 * u },
-        { "EQ", fpc::room, {}, 14 + 2 * u, 26 + 2 * u },
-        { "ROOM", fpc::room, {}, 26 + 2 * u, 28 + 2 * u },
-        { "OUTPUT", fpc::line, {}, 28 + 2 * u, 29 + 2 * u },
+        { "BODY & LISTENER", fpc::wood, {}, 9 + u, 15 + 2 * u },
+        { "EQ", fpc::room, {}, 15 + 2 * u, 27 + 2 * u },
+        { "ROOM", fpc::room, {}, 27 + 2 * u, 29 + 2 * u },
+        { "OUTPUT", fpc::line, {}, 29 + 2 * u, 30 + 2 * u },
     };
     for (auto& s : sections)
     {
@@ -424,14 +426,14 @@ void PianoEditor::resized()
     statusLabel.setBounds (586, 60, 390, 38);
 
     const int kh = 108;
-    sections[0].box = { 16, 110, 272, 158 };
-    sections[1].box = { 298, 110, 334, 158 };
-    sections[2].box = { 642, 110, 342, 158 };
+    sections[0].box = { 16, 110, 254, 158 };
+    sections[1].box = { 280, 110, 316, 158 };
+    sections[2].box = { 606, 110, 378, 158 };
     if (isUpright)
     {
-        sections[0].box = { 16, 110, 302, 158 };
-        sections[1].box = { 326, 110, 302, 158 };
-        sections[2].box = { 636, 110, 348, 158 };
+        sections[0].box = { 16, 110, 274, 158 };
+        sections[1].box = { 298, 110, 300, 158 };
+        sections[2].box = { 606, 110, 378, 158 };
     }
     sections[3].box = { 16, 276, 648, 232 };
     sections[4].box = { 674, 276, 220, 232 };
@@ -445,7 +447,7 @@ void PianoEditor::resized()
     for (size_t si = 0; si < sections.size(); ++si)
     {
         const auto& sec = sections[si];
-        const int kw = si == 3 ? 52 : (si == 4 ? 54 : (isUpright ? 57 : 62));
+        const int kw = si == 3 ? 52 : (si == 4 ? 54 : (! isUpright ? 62 : si == 0 ? 53 : si == 1 ? 59 : 53));
         sectionTitles[(int) si]->setBounds (sec.box.getX() + 10, sec.box.getY() + 4, sec.box.getWidth() - 20, 18);
         auto area = sec.box;
         if (si == 4)   // room: type selector on the left
