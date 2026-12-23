@@ -1,4 +1,4 @@
-# FYSISK PIANO 0.4.0 (ARTINOD)
+# FYSISK PIANO 0.5.0 (ARTINOD)
 
 Fysisk modellert flygel som instrument-plugin. Ingen samples: hver streng, hammer, demper, resonansbunnen, kassen og rommet
 regnes ut mens du spiller. AU og VST3 for Mac (Logic Pro er hovedvert), og Standalone for rask prøving.
@@ -8,7 +8,7 @@ regnes ut mens du spiller. AU og VST3 for Mac (Logic Pro er hovedvert), og Stand
 | | |
 |---|---|
 | Produktnavn | FYSISK PIANO (arbeidsnavn) |
-| Versjon | 0.4.0 |
+| Versjon | 0.5.0 |
 | AU | `aumu FyPn Artn` (instrument: MIDI inn, stereo ut) |
 | Bundle | `no.artinod.fysiskpiano` |
 | Produsent | ARTINOD (`Artn`) |
@@ -65,7 +65,8 @@ Første gang tar det omtrent et halvt sekund før lyden er klar. Da designes 230
 | RESONANCE | Sympatetisk resonans: frie strenger som klinger med, mest med sustain-pedalen nede. Standard 1.00x |
 | LID | Hvor åpent lokket er. Lukket gir svakere og mørkere diskant. Standard: åpent |
 | WIDTH | Stereobredde: bass til venstre, diskant til høyre. Standard 70 % |
-| MIC | Mikrofonavstand. Nær gir direkte, klar og nær lyd. Fjern gir mer refleksjoner fra lokk og gulv, mer kasse og mykere diskant. Standard 60 %, som er grunnlyden fra 0.1.0 |
+| DISTANCE | Hvor langt fra pianoet du lytter, 35 cm til 4 m. Nær er rett over strengene. Lenger ute hører du hele instrumentet med lokk, gulv og mer av rommet. Standard 1,9 m |
+| CASE | Hvor mye treverket rundt bunnen klinger med: lokk, sarg, tangentbunn og bjelker. 0 = av, standard 1, opp til 2 |
 | **EQ** | Fire bånd med variabel Q på alle. Kurven over knappene viser nøyaktig det du hører |
 | LOW / FREQ / Q | Lavt bånd, ±15 dB, 20 Hz–1 kHz. Hylle som standard, eller klokke med LOW BELL. Som hylle gir Q 0.71 en ren hylle, og høyere Q gir en skarpere kne med en liten motsatt bølge |
 | LOW MID / FREQ / Q | Mellomtone 1 (klokke), ±15 dB, 40 Hz–2 kHz, Q 0.2–10 |
@@ -82,6 +83,21 @@ Første gang tar det omtrent et halvt sekund før lyden er klar. Da designes 230
 | NORMAL / INVERTED / OFF | Polaritet for sustain-pedalen (CC64). INVERTED er for pedaler som virker baklengs, altså gir sustain når de er sluppet. OFF ignorerer pedalen. Før pedalen har sendt noe, regnes den som ikke tråkket i begge retninger |
 | SUSTAIN HOLD | Holder sustain nede uten pedal. Kommer i tillegg til den ekte pedalen |
 | UNA CORDA | Venstrepedalen holdes nede. Den styres også av CC67 |
+
+## Endret i 0.5.0
+
+Mer kropp, og lyden slik den høres fra lytterens plass.
+
+- **Lytteplass.** Før ble lyden hentet i to punkter rett på resonansbunnen. Nå regnes trykket ved to ører ute i rommet, fra hele bunnen, og også via lokket og gulvet. DISTANCE går fra 35 cm til 4 m, og standard er 1,9 m.
+- **Kasse av tre.** Lokk, sarg, tangentbunn, klaff og bjelker har fått egne svingninger etter mål og tykkelse. Før bidro kassen med under 1 dB, nå løfter den området under 200 Hz med rundt 2 dB. CASE styrer mengden.
+- **Bassen er i fase.** Venstre og høyre kanal sto delvis i motfase under 200 Hz, så bassen ble svekket når høyttalerne spilte sammen.
+- **Fyldigere grunntone i mellomleiet**, stilt inn etter opptak av ekte pianoer med mikrofonene ute i rommet.
+- **Alle 88 tangentene er jevnet på nytt.**
+
+Klangen på avstand er stilt inn etter måltall fra MAPS (Emiya, Telecom ParisTech 2008, doi:10.5281/zenodo.18160555, CC BY-NC-SA 2.0 FR):
+samme piano tatt opp nær og ute i rommet. Ingen lyd derfra ligger i pluginen.
+
+Økter lagret med 0.4.0 åpnes som før, men låter annerledes. MIC-verdien leses nå som lytteavstand.
 
 ## Endret i 0.4.0
 

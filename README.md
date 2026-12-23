@@ -38,6 +38,19 @@ sustain-pedal med valgbar polaritet, una corda, romtyper og tonekontroller. Bygg
 bruker din lokale JUCE. Detaljer står i `plugin/README.md`. `tools/make_plugin_zip.sh` pakker kilden til
 `dist/FysiskPiano-<versjon>.zip`.
 
+## Upright
+
+Motoren modellerer to instrumenter: flygelet (standard) og et opprettstående piano på 121 cm. Alt som skiller dem, er data i
+`engine/upright_spec.inc`: mensur, hammere, resonansbunn, bassteg, kasse og mekanikk. Uprighten har i tillegg øvepedal-filt,
+avstand til veggen og en venstrepedal som flytter hammerne nærmere. Den bygges som en egen plugin, FYSISK UPRIGHT, fra den samme kilden.
+Se `plugin/upright/README.md`.
+
+```sh
+./tools/build_web.sh upright               # dist/fysisk-upright.html
+./tools/make_upright_zip.sh                # dist/FysiskUpright-<versjon>.zip
+./build/render --upright tests/chords.txt out/upright.wav
+```
+
 ## Bygge
 
 ```sh

@@ -42,6 +42,8 @@ constexpr int ROOM_N = 16;
 constexpr int ROOM_MAX = 32768;
 constexpr int PRE_MAX = 16384;   // room pre-delay
 constexpr int NUM_ROOM_TYPES = 6;
+constexpr int CASE_MODES = 36;   // panels, rim and enclosed air of the case
+constexpr int DIST_N = 6;        // listening distances the radiation is solved for
 constexpr int BHF_N = 16;      // dense high-frequency soundboard network
 constexpr int BHF_MAX = 1024;
 
@@ -151,6 +153,7 @@ struct Key {
   float zoneW;
   // string nonlinearity (tension modulation -> phantom partials)
   float nlGain, nlHpX, nlHpY;
+  float apronS, apronG;    // bass bridge cantilever (upright)
   float hFrac;   // share of the hammer blow in the horizontal plane
   // this key's own bridge force last block (excluded from its sympathetic input)
   float prevFb[MAX_BLOCK];
@@ -177,7 +180,7 @@ enum Param {
   P_LID = 16,           // lid opening (0 = closed .. 1 = fully open)
   P_TUNING = 17,        // concert pitch A4 in Hz (415..466)
   P_STRETCH = 18,       // stretch tuning multiplier (0..2)
-  P_MICDIST = 19,       // microphone distance (0 = close, 1 = far)
+  P_MICDIST = 19,       // listening distance (0 = 35 cm from the board, 1 = 4 m, see listenMetres)
   P_BASSFREQ = 20,      // bass shelf frequency (Hz, 40..500)
   P_LMGAIN = 21,        // low-mid peak gain (dB, -15..15)
   P_LMFREQ = 22,        // low-mid peak frequency (Hz, 100..1500)
@@ -191,8 +194,19 @@ enum Param {
   P_EQON = 30,          // EQ on (1) / off (0)
   P_BASSBELL = 31,      // bass band: 0 = shelf, 1 = bell
   P_TREBLEBELL = 32,    // treble band: 0 = shelf, 1 = bell
-  P_NUM = 33
+  // upright only (the grand ignores these)
+  P_FELT = 33,          // practice pedal: felt strip between hammers and strings (0..1)
+  P_WALL = 34,          // distance to the wall behind the piano (0 = close .. 1 = about 1.2 m)
+  P_CASE = 35,          // how much the wooden case sings along (0..2), default 1
+  P_NUM = 36
 };
+
+// The instrument that is modelled. Everything that differs between them (scale,
+// hammers, soundboard, case, action) is data: see Spec in upright_spec.inc.
+enum Model { GRAND = 0, UPRIGHT = 1 };
+
+// Distance from the soundboard to the listener for a P_MICDIST value.
+double listenMetres(double v);
 
 // 4-band EQ (bass, low mid, high mid, treble). Shared by the engine and the
 // plugin's curve display, so the picture is exactly what is heard.
@@ -207,7 +221,7 @@ float biquadDb(const Biquad& b, double f, double fs);
 class Piano {
  public:
   // p (optional): P_NUM parameter values to start from instead of the defaults
-  void init(double sampleRate, const float* p = nullptr);
+  void init(double sampleRate, const float* p = nullptr, Model m = GRAND);
   void noteOn(int midi, int velocity);
   void noteOff(int midi);
   void sustain(float v);   // 0..1 (>=0.5 = down for now)
@@ -223,6 +237,9 @@ class Piano {
 
  private:
   void designPlate();
+  void solveRadiation();
+  void designListener();
+  void designCase();
   void bridgePoint(double midi, double& x, double& y) const;
   void designKey(int k);
   void designString(Key& key, String& s, double f1, double Tint,
@@ -236,6 +253,7 @@ class Piano {
   void updateDamper(Key& k);
   void processKey(Key& k, int n, float* bridgeOut);
 
+  Model model;
   double fs;
   float params[P_NUM];
   Key keys[NUM_KEYS];
@@ -253,15 +271,17 @@ class Piano {
   double plateF[SB_MODES], plateQ[SB_MODES];
   Biquad modes[SB_MODES];
   float modePhi[ZONES][SB_MODES];  // mode shape at each bridge zone
-  float modeWL[SB_MODES], modeWR[SB_MODES];
-  // in-phase and quadrature pickup per mode and microphone
+  // sound pressure per mode at the two ears (in phase and in quadrature with
+  // the mode): solved for DIST_N distances, and blended for the current one
+  float radTab[DIST_N][4][SB_MODES];
   float modeAL[SB_MODES], modeBL[SB_MODES], modeAR[SB_MODES], modeBR[SB_MODES];
   float modeCw[SB_MODES], modeInvSw[SB_MODES], modePrev[SB_MODES];
   float modalNorm;
   float zoneF[ZONES][MAX_BLOCK];
   Biquad hpZone[ZONES];
-  Biquad rim[6];
-  float rimG[6];
+  Biquad caseBq[CASE_MODES];
+  float caseL[CASE_MODES], caseR[CASE_MODES], caseKnock[CASE_MODES];
+  float longHpC, longHp, longHp2, sideHpC, sideHp;   // see process(): two ears share the long waves
   Biquad act[4];
   float actG[4];
   // action noises
@@ -287,6 +307,10 @@ class Piano {
   // early reflections (lid, floor, nearby walls)
   static constexpr int ER_MAX = 4096;
   float erBufL[ER_MAX], erBufR[ER_MAX];
+  float wallHpL, wallHpR, wallLpL, wallLpR, wallG, wallLpC, wallHpC;
+  int wallTapL, wallTapR;
+  float apronC;
+  float actMixG, caseMixG, knockToBhfG;
   int erIdx, erTapL[4], erTapR[4];
   float erGL[4], erGR[4], erMix;
   int roomLen[ROOM_N], roomIdx[ROOM_N];
